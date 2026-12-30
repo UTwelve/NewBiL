@@ -7,6 +7,24 @@ import org.junit.Test
 
 class ApkUpdaterChangelogTest {
     @Test
+    fun releases_match_package_and_channel_without_offering_the_archive() {
+        fun release(version: String, suffix: String = "", preview: Boolean = false): String {
+            val url = "https://github.com/UTwelve/NewBiL/releases/download/v$version/NewBiL-v$version$suffix.apk"
+            return """{"tag_name":"v$version","prerelease":$preview,"body":"Notes $version","assets":[{"state":"uploaded","browser_download_url":"$url"}]}"""
+        }
+        val releases = listOf(
+            release("0.1.29"), release("0.1.30"), release("0.1.31", "-debug"),
+            release("0.1.32", preview = true), release("0.1.100"), release("0.1.101", "-api19"),
+        ).joinToString(prefix = "[", postfix = "]")
+        val stable = ApkUpdater.parseReleases(releases, debug = false)
+        assertEquals("0.1.100", stable.versionName)
+        assertEquals("Notes 0.1.100", stable.changelog)
+        assertEquals(listOf("0.1.100", "0.1.30"), stable.versions.map { it.versionName })
+        assertEquals(listOf("0.1.31"), ApkUpdater.parseReleases(releases, debug = true).versions.map { it.versionName })
+        assertTrue(ApkUpdater.parseReleases("[${release("0.1.29")}]", debug = false).versions.isEmpty())
+    }
+
+    @Test
     fun parseChangelog_should_use_first_version_section() {
         val update =
             ApkUpdater.parseChangelog(

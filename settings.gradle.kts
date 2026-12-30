@@ -14,6 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "blbl-android"
+rootProject.name = "NewBiL"
 include(":app")
-

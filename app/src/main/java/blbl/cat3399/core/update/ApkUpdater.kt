@@ -18,6 +18,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -26,13 +27,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 object ApkUpdater {
-    private const val DEBUG_APK_URL = "https://cat3399.top/blbl/blbl-latest-debug.apk"
-    private const val RELEASE_APK_URL = "https://cat3399.top/blbl/blbl-latest-release.apk"
-    private const val CHANGELOG_URL = "https://cat3399.top/blbl/CHANGELOG.md"
-    val TEST_APK_URL: String
-        get() = if (BuildConfig.DEBUG) DEBUG_APK_URL else RELEASE_APK_URL
-    val TEST_CHANGELOG_URL: String
-        get() = CHANGELOG_URL
+    private const val REPOSITORY = "UTwelve/NewBiL"
+    private const val RELEASES_URL = "https://api.github.com/repos/$REPOSITORY/releases"
 
     private const val COOLDOWN_MS = 5_000L
 
@@ -101,7 +97,7 @@ object ApkUpdater {
     }
 
     suspend fun fetchLatestUpdate(
-        url: String = TEST_CHANGELOG_URL,
+        url: String = RELEASES_URL,
     ): RemoteUpdate {
         return withContext(Dispatchers.IO) {
             var lastError: Throwable? = null
@@ -136,8 +132,32 @@ object ApkUpdater {
         res.use { r ->
             check(r.isSuccessful) { "HTTP ${r.code} ${r.message}" }
             val body = r.body ?: error("empty body")
-            return parseChangelog(body.string())
+            return parseReleases(body.string())
         }
+    }
+
+    internal fun parseReleases(raw: String, debug: Boolean = BuildConfig.DEBUG): RemoteUpdate {
+        val releases = JSONArray(raw)
+        val versions = (0 until releases.length()).mapNotNull { i ->
+            val release = releases.getJSONObject(i)
+            if (release.optBoolean("draft") || release.optBoolean("prerelease")) return@mapNotNull null
+            val tag = release.optString("tag_name")
+            if (!tag.matches(Regex("""v\d+(?:\.\d+)*""")) || tag == "v0.1.29" || parseVersion(tag) == null) return@mapNotNull null
+            val version = tag.removePrefix("v")
+            val assets = release.optJSONArray("assets") ?: return@mapNotNull null
+            val expected = apkUrlFor(version, debug)
+            val hasApk = (0 until assets.length()).any { index ->
+                val asset = assets.getJSONObject(index)
+                asset.optString("state") == "uploaded" && asset.optString("browser_download_url") == expected
+            }
+            if (!hasApk) return@mapNotNull null
+
+            val notes = if (release.isNull("body")) "" else release.optString("body").trim()
+            // A release may include the complete Markdown changelog rather than just its own notes.
+            val section = if (notes.startsWith("#")) runCatching { parseChangelog(notes) }.getOrNull() else null
+            RemoteUpdate(version, section?.versions?.firstOrNull { it.versionName == version }?.changelog ?: notes)
+        }.sortedWith { a, b -> compareVersion(parseVersion(b.versionName).orEmpty(), parseVersion(a.versionName).orEmpty()) }
+        return versions.firstOrNull()?.copy(versions = versions) ?: RemoteUpdate(BuildConfig.VERSION_NAME, "")
     }
 
     internal fun parseChangelog(raw: String): RemoteUpdate {
@@ -176,10 +196,12 @@ object ApkUpdater {
         }
     }
 
-    fun apkUrlFor(versionName: String): String {
+    fun apkUrlFor(versionName: String): String = apkUrlFor(versionName, BuildConfig.DEBUG)
+
+    private fun apkUrlFor(versionName: String, debug: Boolean): String {
         val cleanVersion = versionName.trim().removePrefix("v")
-        val channel = if (BuildConfig.DEBUG) "debug" else "release"
-        return "https://cat3399.top/blbl/blbl-$cleanVersion-$channel.apk"
+        val suffix = if (debug) "-debug" else ""
+        return "https://github.com/$REPOSITORY/releases/download/v$cleanVersion/NewBiL-v$cleanVersion$suffix.apk"
     }
 
     private data class VersionHeading(
@@ -205,7 +227,7 @@ object ApkUpdater {
 
     suspend fun downloadApkToCache(
         context: Context,
-        url: String = TEST_APK_URL,
+        url: String,
         onProgress: (Progress) -> Unit,
     ): File {
         onProgress(Progress.Connecting)

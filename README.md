@@ -1,7 +1,8 @@
-# BL
+# NewBiL
 
-BL 是一款第三方 Android 客户端，支持触摸和遥控操作，兼容 Android 5.0 及以上版本，适用于平板、TV、车机等设备。
+NewBiL 是一款第三方 Android 客户端，支持触摸和遥控操作，兼容 Android 5.0 及以上版本，适用于平板、TV、车机等设备。
 
+NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](https://github.com/UTwelve/NewBiL/releases/tag/v0.1.29) 同时安装。两者不共享登录状态和本地设置。
 
 ## 界面预览
 
@@ -66,8 +67,9 @@ BL 是一款第三方 Android 客户端，支持触摸和遥控操作，兼容 A
 ./gradlew assembleRelease -PversionName=0.1.1 -PversionCode=2
 ```
 
-## 临时更新方案
-**目前在代码中内置了国内环境可直接访问的直链,用于在测试阶段方便的覆盖更新,待后续稳定之后将会移除**,介意者请从release中下载action编译的安装包
+## 安装与更新
+
+正式版在 [GitHub Releases](https://github.com/UTwelve/NewBiL/releases) 发布，文件名为 `NewBiL-v版本号.apk`。调试包带有 `-debug` 后缀。应用内检查更新只匹配对应渠道的 NewBiL 安装包，不会把留存版当作更新。
 
 ## GitHub Actions
 

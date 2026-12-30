@@ -523,7 +523,7 @@ class PlayerActivity : BaseActivity() {
             val delta = now - lastMs
             lastMs = now
             val suffix = if (extra.isBlank()) "" else " $extra"
-            // Keep tag consistent with existing Player logs; AppLog already prefixes with "BLBL/".
+            // AppLog adds the application prefix.
             AppLog.i("Player", "traceId=$id +${total}ms (+${delta}ms) $stage$suffix")
         }
     }
