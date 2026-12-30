@@ -1,6 +1,7 @@
 package blbl.cat3399.core.prefs
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.provider.Settings
 import blbl.cat3399.core.api.SponsorBlockCategories
 import blbl.cat3399.core.tv.isTvDevice
@@ -11,9 +12,16 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-class AppPrefs(context: Context) {
-    private val appContext = context.applicationContext
-    private val prefs = context.getSharedPreferences("blbl_prefs", Context.MODE_PRIVATE)
+class AppPrefs internal constructor(
+    private val prefs: SharedPreferences,
+    contextProvider: () -> Context,
+    private val isGuest: () -> Boolean,
+) {
+    constructor(context: Context, isGuest: () -> Boolean = { false }) : this(
+        context.getSharedPreferences("blbl_prefs", Context.MODE_PRIVATE), { context.applicationContext }, isGuest,
+    )
+
+    private val appContext by lazy(contextProvider)
     private val defaultPlayerTouchGesturesEnabled by lazy(LazyThreadSafetyMode.NONE) { !appContext.isTvDevice() }
 
     var disclaimerAccepted: Boolean
@@ -100,8 +108,16 @@ class AppPrefs(context: Context) {
         set(value) = saveStringList(KEY_MAIN_CATEGORY_VISIBLE_TABS, normalizeStringList(value))
 
     var mainLiveVisibleTabs: List<String>
-        get() = loadStringList(KEY_MAIN_LIVE_VISIBLE_TABS)
-        set(value) = saveStringList(KEY_MAIN_LIVE_VISIBLE_TABS, normalizeStringList(value))
+        get() {
+            // Only pre-ranking selections need the new tab. A later explicit opt-out must stick.
+            if (prefs.contains(KEY_MAIN_LIVE_VISIBLE_TABS_V2)) return loadStringList(KEY_MAIN_LIVE_VISIBLE_TABS_V2)
+            return upgradeLiveTabs(loadStringList(KEY_MAIN_LIVE_VISIBLE_TABS))
+        }
+        set(value) = saveStringList(KEY_MAIN_LIVE_VISIBLE_TABS_V2, normalizeStringList(value))
+
+    var liveUseKeyframe: Boolean
+        get() = prefs.getBoolean(KEY_LIVE_USE_KEYFRAME, false)
+        set(value) = prefs.edit().putBoolean(KEY_LIVE_USE_KEYFRAME, value).apply()
 
     var mainMyVisibleTabs: List<String>
         get() = loadStringList(KEY_MAIN_MY_VISIBLE_TABS)
@@ -131,6 +147,12 @@ class AppPrefs(context: Context) {
     var autoUpdateCheckEnabled: Boolean
         get() = prefs.getBoolean(KEY_AUTO_UPDATE_CHECK_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_UPDATE_CHECK_ENABLED, value).apply()
+
+    // A shared config import must not silently opt this device into a third-party mirror.
+    private val updatePrefs by lazy { appContext.getSharedPreferences("newbil_updates", Context.MODE_PRIVATE) }
+    var updateMirror: String
+        get() = updatePrefs.getString("mirror", "").orEmpty()
+        set(value) = updatePrefs.edit().putString("mirror", value).apply()
 
     var autoUpdateIgnoredVersionName: String?
         get() = prefs.getString(KEY_AUTO_UPDATE_IGNORED_VERSION_NAME, null)?.trim()?.takeIf { it.isNotBlank() }
@@ -888,9 +910,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_PGC_EPISODE_ORDER_REVERSED, false)
         set(value) = prefs.edit().putBoolean(KEY_PGC_EPISODE_ORDER_REVERSED, value).apply()
 
+    private val searchHistoryKey get() = if (isGuest()) KEY_GUEST_SEARCH_HISTORY else KEY_SEARCH_HISTORY
+
     var searchHistory: List<String>
-        get() = loadStringList(KEY_SEARCH_HISTORY)
-        set(value) = saveStringList(KEY_SEARCH_HISTORY, value)
+        get() = loadStringList(searchHistoryKey)
+        set(value) = saveStringList(searchHistoryKey, value)
 
     var gaiaVgateVVoucher: String?
         get() = prefs.getString(KEY_GAIA_VGATE_V_VOUCHER, null)?.trim()?.takeIf { it.isNotBlank() }
@@ -915,7 +939,7 @@ class AppPrefs(context: Context) {
     }
 
     fun clearSearchHistory() {
-        prefs.edit().remove(KEY_SEARCH_HISTORY).apply()
+        prefs.edit().remove(searchHistoryKey).apply()
     }
 
     fun removeSearchHistory(keyword: String) {
@@ -1090,6 +1114,13 @@ class AppPrefs(context: Context) {
         private const val KEY_MAIN_HOME_VISIBLE_TABS = "main_home_visible_tabs"
         private const val KEY_MAIN_CATEGORY_VISIBLE_TABS = "main_category_visible_tabs"
         private const val KEY_MAIN_LIVE_VISIBLE_TABS = "main_live_visible_tabs"
+        private const val KEY_MAIN_LIVE_VISIBLE_TABS_V2 = "main_live_visible_tabs_v2"
+        private const val KEY_LIVE_USE_KEYFRAME = "live_use_keyframe"
+        const val LIVE_TAB_POPULARITY = "popularity"
+
+        internal fun upgradeLiveTabs(legacy: List<String>): List<String> =
+            if (legacy.isEmpty() || LIVE_TAB_POPULARITY in legacy) legacy else legacy + LIVE_TAB_POPULARITY
+
         private const val KEY_MAIN_MY_VISIBLE_TABS = "main_my_visible_tabs"
         private const val KEY_FOLLOWING_LIST_ORDER = "following_list_order"
         private const val KEY_DYNAMIC_FOLLOWING_RECENT_UPDATE_DOT_ENABLED = "dynamic_following_recent_update_dot_enabled"
@@ -1173,6 +1204,7 @@ class AppPrefs(context: Context) {
         private const val KEY_PGC_GRID_SPAN = "pgc_grid_span"
         private const val KEY_PGC_EPISODE_ORDER_REVERSED = "pgc_episode_order_reversed"
         private const val KEY_SEARCH_HISTORY = "search_history"
+        private const val KEY_GUEST_SEARCH_HISTORY = "guest_search_history"
         private const val KEY_GAIA_VGATE_V_VOUCHER = "gaia_vgate_v_voucher"
         private const val KEY_GAIA_VGATE_V_VOUCHER_SAVED_AT_MS = "gaia_vgate_v_voucher_saved_at_ms"
 
@@ -1194,6 +1226,7 @@ class AppPrefs(context: Context) {
                     KEY_DEVICE_BUVID,
                     KEY_BUVID_ACTIVATED_MID,
                     KEY_SEARCH_HISTORY,
+                    KEY_GUEST_SEARCH_HISTORY,
                 )
 
         // PC browser UA is used to reduce CDN 403 for media resources.

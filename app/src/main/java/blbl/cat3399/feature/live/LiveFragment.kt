@@ -59,6 +59,13 @@ class LiveFragment : Fragment(), LiveGridTabSwitchFocusHost, BackPressHandler, L
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        binding.imageMode.bindImageMode(
+            onLeft = ::focusSelectedTab,
+            onDown = ::focusCurrentPageFirstCardFromContentSwitch,
+            onChanged = { useKeyframe ->
+                childFragmentManager.fragments.filterIsInstance<LiveGridFragment>().forEach { it.updateImageMode(useKeyframe) }
+            },
+        )
         setTabs(LiveTabs.visibleTabs(BiliClient.prefs, isLoggedIn = BiliClient.cookies.hasSessData()), force = true)
         backStackListener =
             FragmentManager.OnBackStackChangedListener {
@@ -98,6 +105,8 @@ class LiveFragment : Fragment(), LiveGridTabSwitchFocusHost, BackPressHandler, L
         val showDetail = childFragmentManager.backStackEntryCount > 0
         b.detailContainer.visibility = if (showDetail) View.VISIBLE else View.GONE
         b.tabLayout.visibility = if (showDetail) View.GONE else View.VISIBLE
+        b.imageMode.root.visibility = b.tabLayout.visibility
+        if (!showDetail) b.imageMode.renderImageMode()
         b.viewPager.visibility = if (showDetail) View.GONE else View.VISIBLE
         return showDetail
     }
@@ -157,9 +166,14 @@ class LiveFragment : Fragment(), LiveGridTabSwitchFocusHost, BackPressHandler, L
                 val tab = tabs.getOrNull(position)
                 AppLog.d("Live", "tab focus pos=$position key=${tab?.key} title=${tab?.title} t=${SystemClock.uptimeMillis()}")
             }
+            // The scrollable strip now shares its row with a fixed control.
+            b.root.clipChildren = true
             val tabStrip = tabLayout.getChildAt(0) as? ViewGroup ?: return@postIfAlive
             for (i in 0 until tabStrip.childCount) {
                 tabStrip.getChildAt(i).setOnKeyListener { _, keyCode, event ->
+                    if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && i == tabStrip.childCount - 1) {
+                        return@setOnKeyListener b.imageMode.btnCover.requestFocus()
+                    }
                     if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                         focusCurrentPageFirstCardFromTab()
                         return@setOnKeyListener true
@@ -228,6 +242,11 @@ class LiveFragment : Fragment(), LiveGridTabSwitchFocusHost, BackPressHandler, L
         return b.tabLayout.requestFocusSelectedTab(fallbackPosition = b.viewPager.currentItem) { _binding != null }
     }
 
+    internal fun focusImageMode(): Boolean {
+        val mode = _binding?.imageMode ?: return false
+        return if (mode.btnKeyframe.isSelected) mode.btnKeyframe.requestFocus() else mode.btnCover.requestFocus()
+    }
+
     override fun requestFocusCurrentPageFirstCardFromContentSwitch(): Boolean {
         pendingFocusFirstCardFromContentSwitch = true
         if (focusCurrentPageFirstCardFromContentSwitch()) {
@@ -246,6 +265,7 @@ class LiveFragment : Fragment(), LiveGridTabSwitchFocusHost, BackPressHandler, L
         val scheme = BiliClient.prefs.mainBackFocusScheme
 
         // Tab strip is a navigation layer: Back should always return to the left sidebar.
+        if (b.imageMode.root.hasFocus()) return focusSelectedTab()
         if (b.tabLayout.hasFocus()) {
             return (activity as? SidebarFocusHost)?.requestFocusSidebarSelectedNav() == true
         }
@@ -297,7 +317,7 @@ class LiveFragment : Fragment(), LiveGridTabSwitchFocusHost, BackPressHandler, L
         val kind: Kind,
         val parentId: Int?,
     ) {
-        enum class Kind { RECOMMEND, FOLLOWING, AREA }
+        enum class Kind { RECOMMEND, POPULARITY, FOLLOWING, AREA }
     }
 
     object LiveTabs {
@@ -308,6 +328,7 @@ class LiveFragment : Fragment(), LiveGridTabSwitchFocusHost, BackPressHandler, L
         val all: List<LiveTab> =
             buildList {
                 add(LiveTab(key = KEY_RECOMMEND, title = "推荐", kind = LiveTab.Kind.RECOMMEND, parentId = null))
+                add(LiveTab(key = AppPrefs.LIVE_TAB_POPULARITY, title = "人气榜", kind = LiveTab.Kind.POPULARITY, parentId = null))
                 add(LiveTab(key = KEY_FOLLOWING, title = "关注", kind = LiveTab.Kind.FOLLOWING, parentId = null))
                 LiveAreas.defaultParents
                     .filter { it.id > 0 && it.name.isNotBlank() }
@@ -316,9 +337,10 @@ class LiveFragment : Fragment(), LiveGridTabSwitchFocusHost, BackPressHandler, L
                     }
             }
 
-        fun visibleTabs(prefs: AppPrefs, isLoggedIn: Boolean): List<LiveTab> {
+        fun visibleTabs(prefs: AppPrefs, isLoggedIn: Boolean): List<LiveTab> = visibleTabs(prefs.mainLiveVisibleTabs, isLoggedIn)
+
+        internal fun visibleTabs(selectedKeys: List<String>, isLoggedIn: Boolean): List<LiveTab> {
             val available = availableTabs(isLoggedIn = isLoggedIn)
-            val selectedKeys = prefs.mainLiveVisibleTabs
             if (selectedKeys.isEmpty()) return available
             val selected = selectedKeys.toSet()
             return available.filter { it.key in selected }.ifEmpty { defaultVisibleTabs(isLoggedIn = isLoggedIn) }
@@ -344,6 +366,7 @@ class LiveFragment : Fragment(), LiveGridTabSwitchFocusHost, BackPressHandler, L
             AppLog.d("Live", "createFragment pos=$position title=${tab.title} kind=${tab.kind} pid=${tab.parentId} t=${SystemClock.uptimeMillis()}")
             return when (tab.kind) {
                 LiveTab.Kind.RECOMMEND -> LiveGridFragment.newRecommend()
+                LiveTab.Kind.POPULARITY -> LiveGridFragment.newPopularity()
                 LiveTab.Kind.FOLLOWING -> LiveGridFragment.newFollowing()
                 LiveTab.Kind.AREA -> LiveAreaIndexFragment.newInstance(parentAreaId = tab.parentId ?: 0, parentTitle = tab.title)
             }

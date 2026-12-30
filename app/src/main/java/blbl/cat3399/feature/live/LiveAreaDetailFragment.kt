@@ -4,6 +4,7 @@ import blbl.cat3399.R
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -58,6 +59,9 @@ class LiveAreaDetailFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         binding.btnBack.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.btnBack.setOnKeyListener { _, keyCode, event ->
+            event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && binding.imageMode.btnCover.requestFocus()
+        }
         binding.tvTitle.text =
             when {
                 parentTitle.isBlank() -> areaTitle
@@ -91,6 +95,12 @@ class LiveAreaDetailFragment : Fragment() {
                 }
         }
 
+        adapter.useKeyframe = BiliClient.prefs.liveUseKeyframe
+        binding.imageMode.bindImageMode(
+            onLeft = { binding.btnBack.requestFocus() },
+            onDown = { binding.recycler.requestFocus() },
+            onChanged = { adapter.useKeyframe = it },
+        )
         binding.recycler.adapter = adapter
         binding.recycler.setHasFixedSize(true)
         binding.recycler.layoutManager = GridLayoutManager(requireContext(), spanCountForWidth())

@@ -117,6 +117,7 @@ enum class SettingId(
     LogTag("log_tag"),
     ExportLogs("export_logs"),
     AutoUpdateCheckEnabled("auto_update_check_enabled"),
+    UpdateMirror("update_mirror"),
     CheckUpdate("check_update"),
 
     // 设备信息

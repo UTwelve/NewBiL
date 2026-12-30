@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "版本号，例如 0.1.32"
+        description: "版本号，例如 0.1.33"
         required: true
-        default: "0.1.32"
+        default: "0.1.33"
       mode:
         description: "verify 只验证；artifact 保存构建产物；publish 正式发布"
         type: choice
@@ -153,17 +153,20 @@ jobs:
           RELEASE_TAG: v${{ env.VERSION_NAME }}
           CHANGELOG: ${{ inputs.changelog }}
         run: |
+          set -euo pipefail
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            if [ -n "${CHANGELOG:-}" ]; then
-              printf '%s' "$CHANGELOG" > changelog.md
-              gh release edit "$RELEASE_TAG" --notes-file changelog.md
-            fi
-          else
-            if [ -n "${CHANGELOG:-}" ]; then
-              printf '%s' "$CHANGELOG" > changelog.md
-              gh release create "$RELEASE_TAG" --title "$RELEASE_TAG" --notes-file changelog.md --target "$GITHUB_SHA"
-            else
-              gh release create "$RELEASE_TAG" --title "$RELEASE_TAG" --generate-notes --target "$GITHUB_SHA"
-            fi
+            echo 'Release already exists; refusing to replace a signed build.' >&2
+            exit 1
           fi
-          gh release upload "$RELEASE_TAG" "$DOWNLOAD_APK" "$DOWNLOAD_MAPPING" --clobber
+          sha="$(sha256sum "$DOWNLOAD_APK" | cut -d' ' -f1)"
+          jq -n --arg version "$VERSION_NAME" --argjson code "$GITHUB_RUN_NUMBER" \
+            --arg sha "$sha" --arg notes "$CHANGELOG" \
+            '{version:$version, versionCode:$code, sha256:$sha, changelog:$notes}' > NewBiL-update.json
+          if [ -n "$CHANGELOG" ]; then
+            printf '%s\n' "$CHANGELOG" > "$RUNNER_TEMP/release-notes.md"
+            notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
+          else
+            notes=(--generate-notes)
+          fi
+          gh release create "$RELEASE_TAG" "$DOWNLOAD_APK" NewBiL-update.json \
+            --title "NewBiL $RELEASE_TAG" --target "$GITHUB_SHA" --latest "${notes[@]}"

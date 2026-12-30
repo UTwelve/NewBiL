@@ -11,11 +11,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
-class CookieStore(
-    context: Context,
+class CookieStore internal constructor(
+    private val prefs: SharedPreferences,
 ) : CookieJar {
-    private val prefs: SharedPreferences =
-        context.getSharedPreferences("blbl_cookie_store", Context.MODE_PRIVATE)
+    constructor(context: Context) : this(context.getSharedPreferences("blbl_cookie_store", Context.MODE_PRIVATE))
 
     private val store: ConcurrentHashMap<String, MutableList<Cookie>> = ConcurrentHashMap()
 

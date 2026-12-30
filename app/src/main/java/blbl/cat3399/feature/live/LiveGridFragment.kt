@@ -35,6 +35,11 @@ import blbl.cat3399.ui.RefreshKeyHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+internal fun List<LiveRoomCard>.newRooms(loadedIds: Set<Long>, liveOnly: Boolean): List<LiveRoomCard> {
+    val seen = HashSet<Long>(size)
+    return filter { (!liveOnly || it.isLive) && it.roomId !in loadedIds && seen.add(it.roomId) }
+}
+
 class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
     private var _binding: FragmentLiveGridBinding? = null
     private val binding get() = _binding!!
@@ -58,7 +63,8 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
     private var lastFocusedAdapterPosition: Int? = null
     private var dpadGridController: DpadGridController? = null
     private var viewportFillMonitor: GridViewportFillMonitor? = null
-    private var pendingRestorePosition: Int? = null
+    private data class RestoreTarget(val roomId: Long, val position: Int)
+    private var pendingRestore: RestoreTarget? = null
     private var pendingRestoreAttemptsLeft: Int = 0
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -70,13 +76,13 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         if (!::adapter.isInitialized) {
             adapter =
-                LiveRoomAdapter { position, room ->
+                LiveRoomAdapter(ranked = source == SRC_POPULARITY) { position, room ->
                     if (!room.isLive) {
                         AppToast.show(requireContext(), "未开播")
                         return@LiveRoomAdapter
                     }
                     // Restore focus to the clicked card after returning from LivePlayerActivity.
-                    pendingRestorePosition = position
+                    pendingRestore = RestoreTarget(room.roomId, position)
                     // Returning from another Activity can take a few frames before RecyclerView lays out children.
                     pendingRestoreAttemptsLeft = 24
                     startActivity(
@@ -90,6 +96,7 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
                 }
         }
 
+        updateImageMode(BiliClient.prefs.liveUseKeyframe)
         binding.recycler.adapter = adapter
         binding.recycler.setHasFixedSize(true)
         binding.recycler.setItemViewCacheSize(20)
@@ -123,6 +130,15 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
                 callbacks =
                     object : DpadGridController.Callbacks {
                         override fun onTopEdge(): Boolean {
+                            // Jump directly to the switch without selecting every intervening tab.
+                            val grid = binding.recycler.layoutManager as? GridLayoutManager
+                            val pos = binding.recycler.focusedChild?.let { binding.recycler.getChildAdapterPosition(it) }
+                            if (grid != null && grid.spanCount > 1 && pos == grid.spanCount - 1 &&
+                                (parentFragment as? LiveFragment)?.focusImageMode() == true
+                            ) {
+                                lastFocusedAdapterPosition = pos
+                                return true
+                            }
                             return if (enableTabFocus) {
                                 focusSelectedTabIfAvailable()
                             } else {
@@ -167,8 +183,13 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
         binding.swipeRefresh.setOnRefreshListener { resetAndLoad(fromUserRefresh = true) }
     }
 
+    internal fun updateImageMode(useKeyframe: Boolean) {
+        if (::adapter.isInitialized && source != SRC_SEARCH) adapter.useKeyframe = useKeyframe
+    }
+
     override fun onResume() {
         super.onResume()
+        updateImageMode(BiliClient.prefs.liveUseKeyframe)
         updateRecyclerSpanCountIfNeeded(force = true)
         viewportFillMonitor?.scheduleCheck()
         maybeTriggerInitialLoad()
@@ -201,14 +222,14 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
     private fun resetAndLoad(fromUserRefresh: Boolean = false) {
         if (fromUserRefresh) {
             pendingFocusFirstCardAfterRefresh = true
-            pendingRestorePosition = null
+            pendingRestore = null
             pendingRestoreAttemptsLeft = 0
             clearPendingFocusFlags()
             dpadGridController?.parkFocusForDataSetReset()
         }
         paging.reset()
         loadedRoomIds.clear()
-        loadNextPage(isRefresh = true)
+        loadNextPage()
     }
 
     private data class FetchedPage(
@@ -216,11 +237,12 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
         val hasMore: Boolean?,
     )
 
-    private fun loadNextPage(isRefresh: Boolean = false) {
+    private fun loadNextPage() {
         val startSnap = paging.snapshot()
         if (startSnap.isLoading || startSnap.endReached) return
         val startGen = startSnap.generation
         val startPage = startSnap.nextKey
+        val isRefresh = startPage == 1
         val startAt = SystemClock.uptimeMillis()
         viewLifecycleOwner.lifecycleScope.launch {
             try {
@@ -229,6 +251,10 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
                         isRefresh = isRefresh,
                         fetch = { page ->
                             when (source) {
+                                SRC_POPULARITY -> FetchedPage(
+                                    items = BiliApi.liveAreaRooms(parentAreaId = 0, areaId = 0, page = page, sortType = "online"),
+                                    hasMore = null,
+                                )
                                 SRC_FOLLOWING -> {
                                     val res = BiliApi.liveFollowing(page = page, pageSize = 10)
                                     FetchedPage(items = res.items, hasMore = res.hasMore)
@@ -249,14 +275,10 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
                             }
                         },
                         reduce = { page, fetched ->
-                            val seen = HashSet<Long>(fetched.items.size)
-                            val filtered =
-                                fetched.items.filter {
-                                    if (loadedRoomIds.contains(it.roomId)) return@filter false
-                                    seen.add(it.roomId)
-                                }
+                            val filtered = fetched.items.newRooms(loadedRoomIds, liveOnly = source == SRC_POPULARITY)
                             val endReached =
                                 when (source) {
+                                    SRC_POPULARITY -> filtered.isEmpty()
                                     SRC_FOLLOWING -> fetched.hasMore == false
                                     SRC_SEARCH -> fetched.hasMore == false
                                     else -> fetched.items.isEmpty() || (filtered.isEmpty() && page >= 8)
@@ -277,7 +299,7 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
                         if (pendingFocusFirstCardAfterRefresh && applied.isRefresh) {
                             pendingFocusFirstCardAfterRefresh = false
                             clearPendingFocusFlags()
-                            pendingRestorePosition = null
+                            pendingRestore = null
                             pendingRestoreAttemptsLeft = 0
                             lastFocusedAdapterPosition = adapter.itemCount.takeIf { it > 0 }?.let { 0 }
 
@@ -307,6 +329,13 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
                 )
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
+                if (paging.snapshot().generation != startGen) return@launch
+                if (isRefresh) {
+                    pendingFocusFirstCardAfterRefresh = false
+                    dpadGridController?.unparkFocusAfterDataSetReset()
+                }
+                // A failed page adds no children; return parked D-pad focus to its anchor.
+                dpadGridController?.consumePendingFocusAfterLoadMore()
                 AppLog.e("LiveGrid", "load failed src=$source page=$startPage", t)
                 context?.let { AppToast.show(it, getString(R.string.error_load_retry)) }
             } finally {
@@ -357,7 +386,7 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
         pendingFocusFirstCardFromTab = true
         pendingFocusFirstCardFromContentSwitch = false
         pendingFocusFirstCardFromBackToTab0 = false
-        pendingRestorePosition = null
+        pendingRestore = null
         pendingRestoreAttemptsLeft = 0
         if (!isResumed) return true
         return maybeConsumePendingFocusFirstCard()
@@ -375,7 +404,7 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
         pendingFocusFirstCardFromBackToTab0 = true
         pendingFocusFirstCardFromTab = false
         pendingFocusFirstCardFromContentSwitch = false
-        pendingRestorePosition = null
+        pendingRestore = null
         pendingRestoreAttemptsLeft = 0
         if (!isResumed) return true
         return maybeConsumePendingFocusFirstCard()
@@ -385,7 +414,7 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
         if (!pendingFocusFirstCardFromTab && !pendingFocusFirstCardFromContentSwitch && !pendingFocusFirstCardFromBackToTab0) return false
         if (!isAdded || _binding == null) return false
         if (!isResumed) return false
-        if (pendingRestorePosition != null) return false
+        if (pendingRestore != null) return false
 
         val focused = activity?.currentFocus
         if (focused != null && focused != binding.recycler && FocusTreeUtils.isDescendantOf(focused, binding.recycler)) {
@@ -467,22 +496,15 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
     }
 
     private fun restoreFocusIfNeeded(): Boolean {
-        // Mirror the working "MyFavFoldersFragment"/"MyBangumiFollowFragment" restore pattern:
-        // keep a pending position, scrollToPosition, then requestFocus on that ViewHolder.
-        val pos = pendingRestorePosition ?: return false
+        // Rankings can move; only use the old position as a hint.
+        val targetRoom = pendingRestore ?: return false
         val b = _binding ?: return false
         if (!isResumed) return false
         if (!this::adapter.isInitialized) return false
 
         val itemCount = adapter.itemCount
-        if (pos < 0 || (itemCount > 0 && pos >= itemCount)) {
-            pendingRestorePosition = null
-            pendingRestoreAttemptsLeft = 0
-            return false
-        }
-
         val recycler = b.recycler
-        val isUiAlive = { _binding === b && isResumed }
+        val isUiAlive = { _binding === b && isResumed && pendingRestore === targetRoom }
         // Do not "give up" just because some other view currently holds focus (e.g. app menu / back button).
         // Returning from another Activity can reset focus unexpectedly; our goal is to bring it back to the grid.
 
@@ -493,10 +515,12 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
             return false
         }
 
+        val pos = adapter.positionOfRoom(targetRoom.roomId, targetRoom.position).takeIf { it >= 0 }
+            ?: targetRoom.position.coerceIn(0, itemCount - 1)
         // Fast-path: already laid out.
         recycler.findViewHolderForAdapterPosition(pos)?.itemView?.let { target ->
             if (target.requestFocus()) {
-                pendingRestorePosition = null
+                pendingRestore = null
                 pendingRestoreAttemptsLeft = 0
                 return true
             }
@@ -509,7 +533,7 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
                 val vh = recycler.findViewHolderForAdapterPosition(pos)
                 if (vh != null) {
                     if (vh.itemView.requestFocus()) {
-                        pendingRestorePosition = null
+                        pendingRestore = null
                         pendingRestoreAttemptsLeft = 0
                         return@inner
                     }
@@ -524,7 +548,7 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
                         focusBackButtonIfAvailable() ||
                         focusSelectedTabIfAvailable() ||
                         recycler.requestFocus()
-                    pendingRestorePosition = null
+                    pendingRestore = null
                     pendingRestoreAttemptsLeft = 0
                 } else {
                     recycler.postDelayedIfAlive(delayMillis = 16L, isAlive = isUiAlive) { restoreFocusIfNeeded() }
@@ -600,10 +624,13 @@ class LiveGridFragment : Fragment(), LivePageFocusTarget, RefreshKeyHandler {
         private const val ARG_SEARCH_KEYWORD = "search_keyword"
 
         const val SRC_RECOMMEND = "recommend"
+        private const val SRC_POPULARITY = "popularity"
         const val SRC_FOLLOWING = "following"
         const val SRC_SEARCH = "search"
 
         fun newRecommend() = LiveGridFragment().apply { arguments = Bundle().apply { putString(ARG_SOURCE, SRC_RECOMMEND) } }
+
+        fun newPopularity() = LiveGridFragment().apply { arguments = Bundle().apply { putString(ARG_SOURCE, SRC_POPULARITY) } }
 
         fun newFollowing() = LiveGridFragment().apply { arguments = Bundle().apply { putString(ARG_SOURCE, SRC_FOLLOWING) } }
 

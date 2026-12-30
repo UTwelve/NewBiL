@@ -1908,7 +1908,7 @@ class PlayerActivity : BaseActivity() {
         val aid = removeWatchLaterAidOnExit ?: currentAid?.takeIf { it > 0L } ?: return
         removeWatchLaterOnExitRequested = false
         removeWatchLaterAidOnExit = null
-        blbl.cat3399.feature.cast.WatchLaterRelayMonitor.removeSingleWatchLaterInBackground(aid)
+        blbl.cat3399.feature.cast.WatchLaterRelayMonitor.removeSingleWatchLaterInBackground(aid, intent.getStringExtra(EXTRA_RELAY_SESSION))
     }
 
     override fun finish() {
@@ -3782,6 +3782,7 @@ class PlayerActivity : BaseActivity() {
         const val EXTRA_PLAYLIST_TOKEN = "playlist_token"
         const val EXTRA_PLAYLIST_INDEX = "playlist_index"
         const val EXTRA_REMOVE_WATCH_LATER_ON_EXIT = "remove_watch_later_on_exit"
+        const val EXTRA_RELAY_SESSION = "relay_session"
         internal const val EXTRA_ENGINE_SWITCH_RESUME_POSITION_MS = "engine_switch_resume_position_ms"
         internal const val EXTRA_ENGINE_SWITCH_RESUME_PLAY_WHEN_READY = "engine_switch_resume_play_when_ready"
         internal const val EXTRA_ENGINE_SWITCH_SESSION_JSON = "engine_switch_session_json"

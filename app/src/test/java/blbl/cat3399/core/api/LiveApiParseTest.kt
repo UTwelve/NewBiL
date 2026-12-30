@@ -1,5 +1,6 @@
 package blbl.cat3399.core.api
 
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -121,6 +122,37 @@ class LiveApiParseTest {
         assertEquals("parent", c.parentAreaName)
         assertEquals(10, c.areaId)
         assertEquals("area", c.areaName)
+    }
+
+    @Test
+    fun recommendAndArea_useOriginalImagesAndRespectLiveStatus() {
+        val rooms = JSONArray(
+            """[
+              {"roomid":1,"cover":"poster","user_cover":"custom","keyframe":" frame ","system_cover":"system","online":123},
+              {"roomid":2,"cover":"poster","user_cover":null,"keyframe":" ","system_cover":"system","live_status":0},
+              {"roomid":3,"keyframe":null,"system_cover":""}
+            ]""",
+        )
+        val recommend = LiveApi.parseLiveRecommendRooms(rooms)
+        val area = LiveApi.parseLiveAreaRooms(rooms)
+        assertEquals("poster", recommend.first().coverUrl)
+        assertEquals("custom", area.first().coverUrl)
+        for (cards in listOf(recommend, area)) {
+            assertEquals(123L, cards.first().online)
+            assertEquals("poster", cards[1].coverUrl)
+            assertEquals(listOf("frame", "system", null), cards.map { it.keyframe })
+            assertEquals(listOf(true, false, true), cards.map { it.isLive })
+        }
+    }
+
+    @Test
+    fun following_usesOptionalFrameAndFallsBackToUserCover() {
+        val card = LiveApi.parseLiveFollowingRoom(
+            MapJsonObj(mapOf("roomid" to 2, "live_status" to 1, "room_cover" to "", "cover_from_user" to "poster", "system_cover" to "frame")),
+        )!!
+        assertEquals("poster", card.coverUrl)
+        assertEquals("frame", card.keyframe)
+        assertEquals(null, LiveApi.parseLiveFollowingRoom(MapJsonObj(mapOf("roomid" to 3)))?.keyframe)
     }
 
     @Test

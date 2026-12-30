@@ -14,8 +14,8 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.TextView
-import blbl.cat3399.BlblApp
 import blbl.cat3399.R
+import blbl.cat3399.core.account.AccountSessionStore
 import blbl.cat3399.core.api.BiliApi
 import blbl.cat3399.core.image.ImageLoader
 import blbl.cat3399.core.image.ImageUrl
@@ -65,6 +65,7 @@ object WatchLaterRelayMonitor {
 
     fun onActivityResumed(activity: Activity) {
         resumedActivityRef = WeakReference(activity)
+        startIfEnabled()
     }
 
     fun onActivityPaused(activity: Activity) {
@@ -80,20 +81,29 @@ object WatchLaterRelayMonitor {
         }
     }
 
+    fun onSessionChanged() {
+        stop()
+        pendingRemovalExpireAtMs.clear()
+        mainHandler.post {
+            if (resumedActivityRef?.get() != null) startIfEnabled()
+        }
+    }
+
     @Synchronized
     fun startIfEnabled() {
-        if (!BiliClient.prefs.watchLaterRelayEnabled) {
+        if (!BiliClient.prefs.watchLaterRelayEnabled || BiliClient.accounts.isGuest) {
             stop()
             return
         }
         if (pollJob?.isActive == true) return
+        val owner = BiliClient.accounts.session
         pollJob =
-            scope.launch {
+            scope.launch(owner) {
                 AppLog.i(TAG, "started")
                 while (isActive) {
                     try {
                         if (BiliClient.prefs.watchLaterRelayEnabled && BiliClient.cookies.hasSessData()) {
-                            pollOnce()
+                            pollOnce(owner)
                         }
                     } catch (t: Throwable) {
                         if (t is CancellationException) throw t
@@ -108,8 +118,8 @@ object WatchLaterRelayMonitor {
     fun stop() {
         pollJob?.cancel()
         pollJob = null
-        baselineInitialized = false
         synchronized(knownKeys) {
+            baselineInitialized = false
             knownKeys.clear()
         }
         mainHandler.post {
@@ -124,21 +134,19 @@ object WatchLaterRelayMonitor {
         activeDialog = null
     }
 
-    private suspend fun pollOnce() {
+    private suspend fun pollOnce(owner: AccountSessionStore.Session) {
         val list = BiliApi.toViewList()
         val keys = list.mapNotNull { stableKey(bvid = it.bvid, aid = it.aid) }
-        if (!baselineInitialized) {
-            synchronized(knownKeys) {
-                knownKeys.clear()
-                knownKeys.addAll(keys)
-            }
-            baselineInitialized = true
-            AppLog.i(TAG, "baseline initialized count=${keys.size}")
-            return
-        }
-
+        val job = kotlinx.coroutines.currentCoroutineContext()[Job]
         val freshCard: VideoCard? =
             synchronized(knownKeys) {
+                if (owner !== BiliClient.accounts.session || job?.isActive != true) return
+                if (!baselineInitialized) {
+                    knownKeys.clear()
+                    knownKeys.addAll(keys)
+                    baselineInitialized = true
+                    return
+                }
                 val newest =
                     list.firstOrNull { card ->
                         val k = stableKey(bvid = card.bvid, aid = card.aid)
@@ -150,11 +158,13 @@ object WatchLaterRelayMonitor {
 
         if (freshCard != null) {
             AppLog.i(TAG, "new watch-later detected bvid=${freshCard.bvid} aid=${freshCard.aid} title=${freshCard.title}")
-            mainHandler.post { promptToPlay(freshCard) }
+            mainHandler.post {
+                if (owner === BiliClient.accounts.session && job?.isActive == true) promptToPlay(freshCard, owner)
+            }
         }
     }
 
-    private fun promptToPlay(card: VideoCard) {
+    private fun promptToPlay(card: VideoCard, owner: AccountSessionStore.Session) {
         val activity = resumedActivityRef?.get() ?: return
         if (activity.isFinishing || activity.isDestroyed) return
         if (activity is QrLoginActivity || activity is GaiaVgateActivity) return
@@ -168,10 +178,10 @@ object WatchLaterRelayMonitor {
         val btnPlayNow = view.findViewById<MaterialButton>(R.id.btn_play_now)
 
         val title = card.title.trim().ifBlank { card.bvid.ifBlank { "新视频" } }
-        val owner = card.ownerName.trim()
+        val ownerName = card.ownerName.trim()
         tvTitle.text = title
-        if (owner.isNotBlank()) {
-            tvOwner.text = owner
+        if (ownerName.isNotBlank()) {
+            tvOwner.text = ownerName
             tvOwner.visibility = View.VISIBLE
         } else {
             tvOwner.visibility = View.GONE
@@ -210,7 +220,7 @@ object WatchLaterRelayMonitor {
 
         btnPlayNow.setOnClickListener {
             dismissActivePrompt()
-            launchRelayPlayback(activity, card)
+            if (owner === BiliClient.accounts.session) launchRelayPlayback(activity, card, owner)
         }
 
         dialog.setOnDismissListener {
@@ -248,7 +258,7 @@ object WatchLaterRelayMonitor {
         mainHandler.postDelayed(tick, 1_000L)
     }
 
-    private fun launchRelayPlayback(activity: Activity, card: VideoCard) {
+    private fun launchRelayPlayback(activity: Activity, card: VideoCard, owner: AccountSessionStore.Session) {
         val intent =
             Intent(activity, PlayerActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -256,6 +266,7 @@ object WatchLaterRelayMonitor {
                 card.aid?.takeIf { it > 0L }?.let { putExtra(PlayerActivity.EXTRA_AID, it) }
                 card.cid?.takeIf { it > 0L }?.let { putExtra(PlayerActivity.EXTRA_CID, it) }
                 putExtra(PlayerActivity.EXTRA_REMOVE_WATCH_LATER_ON_EXIT, true)
+                putExtra(PlayerActivity.EXTRA_RELAY_SESSION, owner.nonce)
             }
         activity.startActivity(intent)
     }
@@ -278,22 +289,27 @@ object WatchLaterRelayMonitor {
         return true
     }
 
-    fun removeSingleWatchLaterInBackground(aid: Long) {
-        if (aid <= 0L) return
-        pendingRemovalExpireAtMs[aid] = System.currentTimeMillis() + 15_000L
-        mainHandler.post {
-            removeListeners.forEach { runCatching { it(aid) } }
+    fun removeSingleWatchLaterInBackground(aid: Long, nonce: String?) {
+        val owner = BiliClient.accounts.session
+        if (aid <= 0L || nonce != owner.nonce || BiliClient.accounts.isGuest || !BiliClient.cookies.hasSessData()) return
+        BiliClient.accounts.ifCurrent(owner) {
+            pendingRemovalExpireAtMs[aid] = System.currentTimeMillis() + 15_000L
         }
-        BlblApp.launchIo {
+        fun notifyRemoval() {
+            mainHandler.post {
+                if (owner === BiliClient.accounts.session) removeListeners.forEach { runCatching { it(aid) } }
+            }
+        }
+        notifyRemoval()
+        scope.launch(owner) {
             runCatching { BiliApi.toViewDelete(aid) }
                 .onSuccess {
                     AppLog.i(TAG, "auto-removed watch-later aid=$aid")
-                    mainHandler.post {
-                        removeListeners.forEach { runCatching { it(aid) } }
-                    }
+                    notifyRemoval()
                 }
                 .onFailure { t ->
-                    pendingRemovalExpireAtMs.remove(aid)
+                    BiliClient.accounts.ifCurrent(owner) { pendingRemovalExpireAtMs.remove(aid) }
+                    if (t is CancellationException) throw t
                     AppLog.w(TAG, "auto-remove watch-later failed aid=$aid", t)
                 }
         }

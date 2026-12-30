@@ -95,6 +95,7 @@ internal object VideoApi {
         bvid: String? = null,
         aid: Long? = null,
     ) {
+        val owner = BiliClient.accounts.session
         val safeBvid = bvid?.trim().orEmpty()
         val safeAid = aid?.takeIf { it > 0L }
         if (safeBvid.isBlank() && safeAid == null) throw BiliApiException(apiCode = -400, apiMessage = "missing_video_id")
@@ -109,18 +110,22 @@ internal object VideoApi {
                 put("csrf", csrf)
             }
         val json =
-            BiliClient.postFormJson(
-                url,
-                form = form,
-                headers = BiliApi.piliWebHeaders(targetUrl = url, includeCookie = true),
-                noCookies = true,
-            )
+            withContext(owner) {
+                BiliClient.postFormJson(
+                    url,
+                    form = form,
+                    headers = BiliApi.piliWebHeaders(targetUrl = url, includeCookie = true),
+                    noCookies = true,
+                )
+            }
         val code = json.optInt("code", 0)
         if (code != 0) {
             val msg = json.optString("message", json.optString("msg", ""))
             throw BiliApiException(apiCode = code, apiMessage = msg)
         }
-        blbl.cat3399.feature.cast.WatchLaterRelayMonitor.markLocallyAdded(bvid = safeBvid, aid = safeAid)
+        BiliClient.accounts.ifCurrent(owner) {
+            blbl.cat3399.feature.cast.WatchLaterRelayMonitor.markLocallyAdded(bvid = safeBvid, aid = safeAid)
+        }
     }
 
     suspend fun toViewDelete(aid: Long) {

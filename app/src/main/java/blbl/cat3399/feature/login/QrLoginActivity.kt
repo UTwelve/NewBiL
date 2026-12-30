@@ -34,6 +34,7 @@ import kotlin.math.min
 
 class QrLoginActivity : BaseActivity() {
     private lateinit var binding: ActivityQrLoginBinding
+    private var generateJob: Job? = null
     private var pollJob: Job? = null
     private val tvLoginLocalId = "0"
     private val tvLoginPlatform = "android"
@@ -77,6 +78,8 @@ class QrLoginActivity : BaseActivity() {
                 positiveText = getString(R.string.action_clear_all),
                 negativeText = getString(R.string.action_cancel),
                 onPositive = {
+                    generateJob?.cancel()
+                    pollJob?.cancel()
                     BiliClient.accounts.clearAllAccountsAndCurrentSession(
                         appPrefs = BiliClient.prefs,
                         cookies = BiliClient.cookies,
@@ -118,9 +121,10 @@ class QrLoginActivity : BaseActivity() {
     }
 
     private fun startFlow() {
+        generateJob?.cancel()
         pollJob?.cancel()
         binding.tvStatus.text = "正在获取二维码…"
-        lifecycleScope.launch {
+        generateJob = lifecycleScope.launch {
             try {
                 WebCookieMaintainer.ensureWebFingerprintCookies()
                 val genParams =
@@ -141,6 +145,7 @@ class QrLoginActivity : BaseActivity() {
                         genUrl,
                         method = "POST",
                         headers = tvHeaders(),
+                        noCookies = true,
                     )
                 val gen = withContext(Dispatchers.Default) { JSONObject(genRaw) }
                 val data = gen.optJSONObject("data") ?: JSONObject()
@@ -172,6 +177,7 @@ class QrLoginActivity : BaseActivity() {
     }
 
     private fun poll(key: String): Job {
+        val owner = BiliClient.accounts.session
         return lifecycleScope.launch {
             val pollBase = "https://passport.bilibili.com/x/passport-tv-login/qrcode/poll"
             var lastCode = Int.MIN_VALUE
@@ -185,7 +191,8 @@ class QrLoginActivity : BaseActivity() {
                             ),
                         )
                     val pollUrl = BiliClient.withQuery(pollBase, pollParams)
-                    val raw = BiliClient.requestString(pollUrl, method = "POST", headers = tvHeaders())
+                    // Only the confirmed response body may install credentials, never a poll's Set-Cookie.
+                    val raw = BiliClient.requestString(pollUrl, method = "POST", headers = tvHeaders(), noCookies = true)
                     val json = withContext(Dispatchers.Default) { JSONObject(raw) }
                     val data = json.optJSONObject("data") ?: JSONObject()
                     val code = json.optInt("code", -1)
@@ -202,24 +209,21 @@ class QrLoginActivity : BaseActivity() {
                         }
 
                         0 -> {
-                            BiliAppAuthSession
-                                .fromTvLoginData(
+                            if (owner !== BiliClient.accounts.session || isFinishing) return@launch
+                            val auth =
+                                BiliAppAuthSession.fromTvLoginData(
                                     data = data,
                                     appKey = AppSigner.APP_KEY_ANDROID_HD,
                                     mobiApp = tvLoginMobiApp,
                                     platform = tvLoginPlatform,
                                     localId = tvLoginLocalId,
-                                )?.let { session ->
-                                    BiliClient.prefs.appAuthSession = session
-                                } ?: AppLog.w("QrLogin", "tv login response missing app access token")
-                            // PiliPlus-style login does not rely on web cookie refresh_token.
-                            BiliClient.prefs.webRefreshToken = null
+                                )
 
                             val cookieInfo = data.optJSONObject("cookie_info") ?: JSONObject()
                             val cookies = cookieInfo.optJSONArray("cookies")
+                            val out = ArrayList<okhttp3.Cookie>()
                             if (cookies != null) {
                                 val nowMs = System.currentTimeMillis()
-                                val out = ArrayList<okhttp3.Cookie>(cookies.length())
                                 for (i in 0 until cookies.length()) {
                                     val c = cookies.optJSONObject(i) ?: continue
                                     val name = c.optString("name", "").trim()
@@ -237,13 +241,9 @@ class QrLoginActivity : BaseActivity() {
                                     if (c.optInt("secure", 0) == 1) builder.secure()
                                     out.add(builder.build())
                                 }
-                                if (out.isNotEmpty()) BiliClient.cookies.upsertAll(out)
                             }
+                            BiliClient.accounts.completeLogin(BiliClient.prefs, BiliClient.cookies, auth, out)
                             WebCookieMaintainer.ensureBuvidActiveOncePerDay()
-                            BiliClient.accounts.saveCurrentSessionAsActive(
-                                appPrefs = BiliClient.prefs,
-                                cookies = BiliClient.cookies,
-                            )
                             binding.tvStatus.text = "登录成功，正在返回…"
                             AppLog.i("QrLogin", "login success")
                             delay(800)

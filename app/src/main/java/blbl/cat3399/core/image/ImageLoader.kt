@@ -9,10 +9,12 @@ import blbl.cat3399.R
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.net.BiliClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.WeakHashMap
@@ -34,6 +36,7 @@ object ImageLoader {
         url: String?,
         maxDecodeWidthPx: Int = 0,
         preferRgb565: Boolean = false,
+        fallbackUrl: String? = null,
         fetchBytes: suspend (String) -> ByteArray = { BiliClient.getBytes(it) },
     ) {
         val normalized = normalizeImageUrl(url)
@@ -79,9 +82,18 @@ object ImageLoader {
                     if ((view.getTag(R.id.tag_image_loader_url) as? String) == normalized) {
                         view.setImageBitmap(bmp)
                     }
+                    return@launch
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 AppLog.w(TAG, "load failed url=$normalized", t)
+            }
+            // A recycled view or a newer image-mode request must win over this failed load.
+            if (isActive && !fallbackUrl.isNullOrBlank() && view.getTag(R.id.tag_image_loader_url) == normalized &&
+                normalizeImageUrl(fallbackUrl) != normalized
+            ) {
+                loadInto(view, fallbackUrl, maxDecodeWidthPx, preferRgb565)
             }
         }
         inFlight[view] = job

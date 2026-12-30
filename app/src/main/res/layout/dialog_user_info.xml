@@ -18,6 +18,12 @@
         app:cardCornerRadius="16dp"
         app:cardUseCompatPadding="true">
 
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:descendantFocusability="afterDescendants"
+            android:focusable="false">
+
         <LinearLayout
             android:id="@+id/content"
             android:layout_width="match_parent"
@@ -275,5 +281,6 @@
                 android:layout_marginTop="16dp"
                 android:visibility="gone" />
         </LinearLayout>
+        </ScrollView>
     </com.google.android.material.card.MaterialCardView>
 </FrameLayout>

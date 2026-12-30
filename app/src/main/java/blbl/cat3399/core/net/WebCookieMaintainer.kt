@@ -2,7 +2,9 @@ package blbl.cat3399.core.net
 
 import android.util.Base64
 import android.os.SystemClock
+import blbl.cat3399.core.account.AccountSessionStore
 import blbl.cat3399.core.log.AppLog
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -46,11 +48,16 @@ object WebCookieMaintainer {
 
     private val cookieRefreshMutex = Mutex()
 
-    suspend fun ensureBuvidActiveOncePerDay(nowMs: Long = System.currentTimeMillis()) {
+    private suspend fun withSession(block: suspend (AccountSessionStore.Session) -> Unit) {
+        val owner = currentCoroutineContext()[AccountSessionStore.Session] ?: BiliClient.accounts.session
+        withContext(owner) { block(owner) }
+    }
+
+    suspend fun ensureBuvidActiveOncePerDay(nowMs: Long = System.currentTimeMillis()) = withSession { owner ->
         val midStr = BiliClient.cookies.getCookieValue("DedeUserID")?.trim().orEmpty()
-        val mid = midStr.toLongOrNull()?.takeIf { it > 0 } ?: return
+        val mid = midStr.toLongOrNull()?.takeIf { it > 0 } ?: return@withSession
         val epochDay = nowMs / 86_400_000L
-        if (BiliClient.prefs.buvidActivatedMid == mid && BiliClient.prefs.buvidActivatedEpochDay == epochDay) return
+        if (BiliClient.prefs.buvidActivatedMid == mid && BiliClient.prefs.buvidActivatedEpochDay == epochDay) return@withSession
 
         runCatching {
             val rand = ByteArray(32 + 8 + 4)
@@ -116,9 +123,10 @@ object WebCookieMaintainer {
                 noCookies = true,
             )
 
-            BiliClient.prefs.buvidActivatedMid = mid
-            BiliClient.prefs.buvidActivatedEpochDay = epochDay
-            AppLog.i(TAG, "buvidActive ok mid=$mid")
+            BiliClient.accounts.ifCurrent(owner) {
+                BiliClient.prefs.buvidActivatedMid = mid
+                BiliClient.prefs.buvidActivatedEpochDay = epochDay
+            }
         }.onFailure {
             AppLog.w(TAG, "buvidActive failed", it)
         }
@@ -145,7 +153,7 @@ object WebCookieMaintainer {
         refreshCookieIfNeededOncePerDay()
     }
 
-    suspend fun ensureWebFingerprintCookies() {
+    suspend fun ensureWebFingerprintCookies() = withSession { owner ->
         val startMs = SystemClock.elapsedRealtime()
         val hasBuvid3 = !BiliClient.cookies.getCookieValue("buvid3").isNullOrBlank()
         val hasBNut = !BiliClient.cookies.getCookieValue("b_nut").isNullOrBlank()
@@ -175,7 +183,7 @@ object WebCookieMaintainer {
                 if (b4.isNotBlank()) {
                     out.add(buildCookie(name = "buvid4", value = b4, expiresAt = expiresAt))
                 }
-                if (out.isNotEmpty()) BiliClient.cookies.upsertAll(out)
+                if (out.isNotEmpty()) BiliClient.accounts.ifCurrent(owner) { BiliClient.cookies.upsertAll(out) }
             }.onFailure {
                 AppLog.w(TAG, "ensureWebFingerprintCookies finger/spi failed", it)
             }
@@ -184,13 +192,13 @@ object WebCookieMaintainer {
         AppLog.i(TAG, "ensureWebFingerprintCookies exit cost=${SystemClock.elapsedRealtime() - startMs}ms")
     }
 
-    suspend fun ensureBiliTicket() {
+    suspend fun ensureBiliTicket() = withSession { owner ->
         val nowMs = System.currentTimeMillis()
         val epochDay = nowMs / 86_400_000L
         val existing = BiliClient.cookies.getCookie("bili_ticket")
-        if (existing != null && existing.expiresAt - nowMs > 6 * 60 * 60 * 1000) return
-        if (BiliClient.prefs.biliTicketCheckedEpochDay == epochDay) return
-        BiliClient.prefs.biliTicketCheckedEpochDay = epochDay
+        if (existing != null && existing.expiresAt - nowMs > 6 * 60 * 60 * 1000) return@withSession
+        if (BiliClient.prefs.biliTicketCheckedEpochDay == epochDay) return@withSession
+        BiliClient.accounts.ifCurrent(owner) { BiliClient.prefs.biliTicketCheckedEpochDay = epochDay }
 
         runCatching {
             val ts = (nowMs / 1000).toString()
@@ -220,21 +228,23 @@ object WebCookieMaintainer {
 
             val expiresSec = createdAt + ttl
             val expiresAt = expiresSec * 1000L
-            BiliClient.cookies.upsertAll(
-                listOf(
-                    buildCookie(name = "bili_ticket", value = ticket, expiresAt = expiresAt),
-                    buildCookie(name = "bili_ticket_expires", value = expiresSec.toString(), expiresAt = expiresAt),
-                ),
-            )
+            BiliClient.accounts.ifCurrent(owner) {
+                BiliClient.cookies.upsertAll(
+                    listOf(
+                        buildCookie(name = "bili_ticket", value = ticket, expiresAt = expiresAt),
+                        buildCookie(name = "bili_ticket_expires", value = expiresSec.toString(), expiresAt = expiresAt),
+                    ),
+                )
+            }
             AppLog.i(TAG, "bili_ticket updated")
         }.onFailure {
             AppLog.w(TAG, "ensureBiliTicket failed", it)
         }
     }
 
-    suspend fun refreshCookieIfNeededOncePerDay() {
-        if (!BiliClient.cookies.hasSessData()) return
-        val refreshToken = BiliClient.prefs.webRefreshToken?.takeIf { it.isNotBlank() } ?: return
+    suspend fun refreshCookieIfNeededOncePerDay() = withSession { owner ->
+        if (!BiliClient.cookies.hasSessData()) return@withSession
+        val refreshToken = BiliClient.prefs.webRefreshToken?.takeIf { it.isNotBlank() } ?: return@withSession
 
         cookieRefreshMutex.withLock {
             val nowMs = System.currentTimeMillis()
@@ -272,7 +282,7 @@ object WebCookieMaintainer {
                     )
                 val refreshData = refreshResult.optJSONObject("data") ?: JSONObject()
                 val newRefreshToken = refreshData.optString("refresh_token", "").trim()
-                if (newRefreshToken.isNotBlank()) BiliClient.prefs.webRefreshToken = newRefreshToken
+                if (newRefreshToken.isNotBlank()) BiliClient.accounts.ifCurrent(owner) { BiliClient.prefs.webRefreshToken = newRefreshToken }
 
                 val newBiliJct = BiliClient.cookies.getCookieValue("bili_jct")?.takeIf { it.isNotBlank() } ?: biliJct
                 runCatching {
@@ -292,7 +302,7 @@ object WebCookieMaintainer {
                 return@withLock
             }
 
-            BiliClient.prefs.webCookieRefreshCheckedEpochDay = epochDay
+            BiliClient.accounts.ifCurrent(owner) { BiliClient.prefs.webCookieRefreshCheckedEpochDay = epochDay }
         }
     }
 

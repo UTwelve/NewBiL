@@ -55,6 +55,14 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 - 在「设置 → 播放设置 → 空降助手（社区标记）」开启社区跳过功能（默认关闭）。开启后会将视频 BV 号和分 P 编号发送至[空降助手](https://bsb.prts.cc)查询标记，不附带平台登录 Cookie。默认主站连接失败或出现服务端错误时才尝试[第二主站](https://bsb.prts.cc/mirrors)，自定义服务器不会自动切换。感谢 [BilibiliSponsorBlock 社区](https://github.com/BilibiliSponsorBlock/server)和[原项目作者 hanydd](https://github.com/hanydd/BilibiliSponsorBlock)。
 - 设置页：播放与弹幕偏好等
 
+## 直播、账号和更新
+
+- **直播 → 人气榜**：按平台全分区人气顺序分页，按房间去重。人气值不是实时在线人数。可在「页面设置 → 直播页显示页面」隐藏该标签。
+- **封面图 / 关键帧**：直播页和直播分区详情右上角可直接切换。遥控器从末尾标签按右键进入。关键帧为平台定期生成的截图，不是实时视频；刷新列表时更新，未开播、缺图或加载失败时显示封面。
+- **头像 → 切换帐号 / 游客**：扫码添加帐号或在已保存的帐号间切换。切换到游客不删除已保存帐号，重启后仍保持未登录，点击「游客 · 切换」可切回。游客模式不是设备锁，其他能操作设备的人也能切回；本机追番、偏好等设备数据仍共享。
+- **设置 → 关于应用 → GitHub 更新镜像**：默认仅直连。网络受限时，可填写自己信任的 HTTPS 镜像根地址（格式示例 `https://mirror.example/`，非实际服务），镜像需支持在根地址后拼接完整 GitHub 下载 URL。留空即关闭。镜像可看到 IP 及请求的版本，也可能滞后。
+- **检查更新 → 下载并安装**：直连失败时尝试已配置的镜像。安装前检查包名、版本、渠道、签名与可用的 SHA-256；不接受降级，安装须由系统确认。首次更新可能需要在系统设置中允许 NewBiL 安装应用。旧版无法直连时，可手动安装本版以启用新机制。
+
 ## 追番与跳过
 
 - **Bangumi 追番**：在首页按星期浏览[独立日历](https://api.bgm.tv/calendar)，长按卡片加入或移出本机追番，点击标题进入站内番剧搜索。无需平台登录，不改动平台追番记录。已自定义首页时请手动勾选该标签。日历缓存 3 小时，网络异常时保留最近一次成功的数据；本地收藏不是 Bangumi 账号云端同步。
@@ -82,7 +90,7 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 本地正式构建启用 R8 和资源压缩。将自己的签名库放在 `keystore/release.keystore`，通过环境变量配置下方的两项密码和密钥别名。不要提交签名库或密码。
 
 ```
-./gradlew :app:assembleRelease -PversionName=0.1.32 -PversionCode=6
+./gradlew :app:assembleRelease -PversionName=0.1.33 -PversionCode=7
 ```
 
 ## GitHub Actions
@@ -91,7 +99,7 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 
 - `verify`（默认）：运行测试并构建签名 APK，校验版本、应用名称、包名和四种架构的播放器库，不上传 APK 或发布版本。
 - `artifact`：验证后保存 APK 和混淆映射到 Actions 构建产物，不创建 Release。公开仓库的构建产物并非私密文件。
-- `publish`：验证后正式发布。使用同一签名库，内部版本号取该工作流的运行序号。发布前请核对版本号、更新记录及分发授权。
+- `publish`：验证后发布签名 APK 和 `NewBiL-update.json` 更新清单，不覆盖已存在的正式版。使用同一签名库，内部版本号取该工作流的运行序号。发布前请核对版本号、更新记录及分发授权。
 
 [Android Debug](https://github.com/UTwelve/NewBiL/actions/workflows/android-debug.yml) 默认仅保存调试构建产物，文件名带 `-debug` 后缀，不用于正式升级。两套流程都拒绝使用 `0.1.29` 留存版号。
 

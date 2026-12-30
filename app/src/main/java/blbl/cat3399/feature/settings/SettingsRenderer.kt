@@ -535,6 +535,12 @@ class SettingsRenderer(
                         if (prefs.autoUpdateCheckEnabled) "开" else "关",
                         "启动或进入「关于应用」时检查 GitHub 上的新版本",
                     ),
+                    SettingEntry(
+                        SettingId.UpdateMirror,
+                        "GitHub 更新镜像",
+                        prefs.updateMirror.ifEmpty { "仅直连" },
+                        "直连失败后才使用。填入可信的 HTTPS 前缀（如 https://mirror.example/），后接完整 GitHub 地址；留空关闭。镜像可看到 IP 和下载版本。",
+                    ),
                     playerKernelEntry(),
                     SettingEntry(SettingId.ExportLogs, "导出诊断日志", "保存文件", "分享前请检查内容，勿公开完整日志或个人信息"),
                     SettingEntry(SettingId.LogTag, "日志标签", AppLog.PREFIX, "用于 Logcat 过滤"),
@@ -579,6 +585,7 @@ class SettingsRenderer(
     }
 
     private fun loginStatusText(): String {
+        if (BiliClient.accounts.isGuest) return "游客（未登录）"
         val count = BiliClient.accounts.accounts().size
         return when {
             count > 1 -> "已登录 ${count} 个帐号"

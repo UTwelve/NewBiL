@@ -248,6 +248,10 @@ class SettingsInteractionHandler(
 
     private fun startConfigExport(mode: AppConfigBackup.ExportMode) {
         if (!ensureConfigTransferIdle()) return
+        if (mode == AppConfigBackup.ExportMode.CONFIG_WITH_CREDENTIALS && BiliClient.accounts.isGuest) {
+            AppToast.show(activity, "游客模式不导出登录状态，请先切回本人帐号")
+            return
+        }
         val prepared = prepareConfigExport(mode)
         launchDocumentExport(
             request = DocumentPickerContract.Request.Create(mimeType = AppConfigBackup.JSON_MIME, fileName = prepared.fileName),
@@ -1538,6 +1542,28 @@ class SettingsInteractionHandler(
             )
             SettingId.PlayerKernelCheck -> Unit
 
+            SettingId.UpdateMirror -> {
+                AppPopup.input(
+                    context = activity,
+                    title = "GitHub 镜像前缀（留空关闭）",
+                    initial = prefs.updateMirror,
+                    hint = "https://mirror.example/",
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+                    validate = { text ->
+                        val valid = text.isBlank() || ApkUpdater.mirrorPrefix(text) != null
+                        if (!valid) AppToast.showLong(activity, "仅支持 HTTPS 域名，不含账号、路径或参数")
+                        valid
+                    },
+                    onPositive = { text ->
+                        prefs.updateMirror = ApkUpdater.mirrorPrefix(text).orEmpty()
+                        testUpdateCheckJob?.cancel()
+                        state.testUpdateCheckState = TestUpdateCheckState.Idle
+                        state.testUpdateCheckedAtMs = 0L
+                        renderer.refreshSection(entry.id)
+                    },
+                )
+            }
+
             SettingId.CheckUpdate -> {
                 when (val checkState = state.testUpdateCheckState) {
                     TestUpdateCheckState.Checking -> {
@@ -1546,7 +1572,7 @@ class SettingsInteractionHandler(
 
                     is TestUpdateCheckState.UpdateAvailable -> {
                         ApkUpdateFlow.showUpdatePrompt(activity, checkState.update) { selectedUpdate ->
-                            startTestUpdateDownload(selectedUpdate.versionName)
+                            startTestUpdateDownload(selectedUpdate)
                         }
                     }
 
@@ -2738,7 +2764,7 @@ class SettingsInteractionHandler(
                     state.testUpdateCheckedAtMs = System.currentTimeMillis()
                     if (promptIfUpdate && state.testUpdateCheckState is TestUpdateCheckState.UpdateAvailable) {
                         ApkUpdateFlow.showUpdatePrompt(activity, update) { selectedUpdate ->
-                            startTestUpdateDownload(selectedUpdate.versionName)
+                            startTestUpdateDownload(selectedUpdate)
                         }
                     }
                 } catch (_: CancellationException) {
@@ -2751,7 +2777,7 @@ class SettingsInteractionHandler(
             }
     }
 
-    private fun startTestUpdateDownload(selectedVersion: String) {
+    private fun startTestUpdateDownload(selectedUpdate: ApkUpdater.RemoteUpdate) {
         if (testUpdateJob?.isActive == true) {
             AppToast.show(activity, "正在下载更新…")
             return
@@ -2760,8 +2786,7 @@ class SettingsInteractionHandler(
         testUpdateJob =
             ApkUpdateFlow.startDownloadAndInstall(
                 activity = activity,
-                latestVersionHint = selectedVersion,
-                apkUrl = ApkUpdater.apkUrlFor(selectedVersion),
+                update = selectedUpdate,
             )
     }
 

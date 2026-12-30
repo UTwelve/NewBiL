@@ -1,24 +1,26 @@
 package blbl.cat3399.core.update
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import androidx.core.content.FileProvider
 import blbl.cat3399.BuildConfig
 import blbl.cat3399.core.net.BiliClient
-import blbl.cat3399.core.net.await
 import blbl.cat3399.core.net.ipv4OnlyDns
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.ResponseBody
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -29,31 +31,35 @@ import kotlin.math.roundToInt
 object ApkUpdater {
     private const val REPOSITORY = "UTwelve/NewBiL"
     private const val RELEASES_URL = "https://api.github.com/repos/$REPOSITORY/releases"
-
+    private const val RELEASES = "https://github.com/$REPOSITORY/releases"
+    private const val MANIFEST = "$RELEASES/latest/download/NewBiL-update.json"
+    private const val MAX_METADATA = 1024L * 1024
+    private const val MAX_APK = 256L * 1024 * 1024
+    private val releaseVersion = Regex("""(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}""")
+    private val digest = Regex("[A-Fa-f0-9]{64}")
     private const val COOLDOWN_MS = 5_000L
 
     @Volatile
     private var lastStartedAtMs: Long = 0L
 
-    private val okHttpLazy: Lazy<OkHttpClient> =
-        lazy {
-            OkHttpClient.Builder()
-                .dns(ipv4OnlyDns { BiliClient.prefs.ipv4OnlyEnabled })
-                .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(60, TimeUnit.SECONDS)
-                .writeTimeout(60, TimeUnit.SECONDS)
-                .build()
-        }
-
-    private val okHttp: OkHttpClient
-        get() = okHttpLazy.value
+    // Separate from BiliClient: no account cookies, authorization, device IDs or referer.
+    private val okHttpLazy = lazy {
+        OkHttpClient.Builder()
+            .dns(ipv4OnlyDns { BiliClient.prefs.ipv4OnlyEnabled })
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
 
     fun evictConnections() {
-        if (okHttpLazy.isInitialized()) okHttp.connectionPool.evictAll()
+        if (okHttpLazy.isInitialized()) okHttpLazy.value.connectionPool.evictAll()
     }
 
     sealed class Progress {
-        data object Connecting : Progress()
+        data class Connecting(val mirror: Boolean) : Progress()
+        data object Verifying : Progress()
 
         data class Downloading(
             val downloadedBytes: Long,
@@ -81,6 +87,8 @@ object ApkUpdater {
         val versionName: String,
         val changelog: String,
         val versions: List<RemoteUpdate> = emptyList(),
+        val sha256: String? = null,
+        val versionCode: Long? = null,
     ) {
         val displayChangelog: String
             get() = changelog.ifBlank { "暂无更新日志" }
@@ -91,49 +99,126 @@ object ApkUpdater {
     }
 
     fun cooldownLeftMs(nowMs: Long = System.currentTimeMillis()): Long {
-        val last = lastStartedAtMs
-        val left = (last + COOLDOWN_MS) - nowMs
-        return left.coerceAtLeast(0)
+        return (lastStartedAtMs + COOLDOWN_MS - nowMs).coerceAtLeast(0)
     }
 
-    suspend fun fetchLatestUpdate(
-        url: String = RELEASES_URL,
-    ): RemoteUpdate {
-        return withContext(Dispatchers.IO) {
-            var lastError: Throwable? = null
-            val maxAttempts = 3
-            for (attempt in 1..maxAttempts) {
-                ensureActive()
+    internal fun mirrorPrefix(raw: String): String? {
+        val value = raw.trim()
+        if (value.length > 262 || !value.matches(Regex("""https://(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,63}/?"""))) return null
+        return value.toHttpUrlOrNull()?.toString()
+    }
+
+    private fun validVersion(version: String) = releaseVersion.matches(version) && version != "0.1.29"
+
+    private fun apkUrlFor(version: String, debug: Boolean): String {
+        require(validVersion(version)) { "无效的更新版本" }
+        val suffix = if (debug) "-debug" else ""
+        return "$RELEASES/download/v$version/NewBiL-v$version$suffix.apk"
+    }
+
+    internal fun sources(mirror: String, version: String? = null, debug: Boolean = BuildConfig.DEBUG): List<String> {
+        if (version == null && debug) return listOf(RELEASES_URL)
+        val direct = if (version == null) MANIFEST else apkUrlFor(version, debug)
+        return buildList {
+            if (version == null) add(RELEASES_URL)
+            add(direct)
+            mirrorPrefix(mirror)?.let { add(it + direct) }
+        }
+    }
+
+    internal fun allowedRedirect(origin: HttpUrl, next: HttpUrl): Boolean {
+        if (!next.isHttps || next.port != 443 || next.username.isNotEmpty() || next.password.isNotEmpty()) return false
+        if (origin.host == "api.github.com") return false
+        // GitHub's signed asset URLs are opaque. All other hops must keep the chosen asset.
+        if (next.host in setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com")) return true
+        fun githubPath(url: HttpUrl): String? = when {
+            url.host == "github.com" -> url.encodedPath
+            url.host == origin.host && url.encodedPath.startsWith("/https://github.com/") -> url.encodedPath.removePrefix("/https://github.com")
+            else -> null
+        }
+        val source = githubPath(origin) ?: return false
+        val target = githubPath(next) ?: return false
+        if (target == source) return true
+        val prefix = "/$REPOSITORY/releases/download/v"
+        val suffix = "/NewBiL-update.json"
+        return source == MANIFEST.toHttpUrl().encodedPath && target.startsWith(prefix) && target.endsWith(suffix) &&
+            validVersion(target.removePrefix(prefix).removeSuffix(suffix))
+    }
+
+    // Cancellation also interrupts an in-flight body read, not just the connection handshake.
+    private suspend fun <T> read(url: String, metadata: Boolean, consume: (ResponseBody) -> T): T = coroutineScope {
+        val origin = url.toHttpUrl()
+        var next = origin
+        repeat(5) {
+            ensureActive()
+            val request = Request.Builder().url(next).header("Cache-Control", "no-cache").get().build()
+            val call = okHttpLazy.value.newCall(request)
+            call.timeout().timeout(if (metadata) 12L else 600L, TimeUnit.SECONDS)
+            val canceller = launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
-                    return@withContext fetchLatestUpdateOnce(url)
-                } catch (t: Throwable) {
-                    if (t is CancellationException) throw t
-                    lastError = t
-                    val shouldRetry =
-                        attempt < maxAttempts &&
-                            (t is IOException || t.message?.startsWith("HTTP ") == true)
-                    if (!shouldRetry) throw t
-                    delay(400L * attempt)
+                    awaitCancellation()
+                } finally {
+                    call.cancel()
                 }
             }
-            throw lastError ?: IllegalStateException("fetch latest version failed")
+            try {
+                call.execute().use { response ->
+                    if (response.isRedirect) {
+                        next = response.header("Location")?.let { next.resolve(it) }
+                            ?.takeIf { allowedRedirect(origin, it) } ?: throw IOException("更新地址异常")
+                    } else {
+                        if (response.code != 200) throw IOException("HTTP ${response.code}")
+                        return@coroutineScope consume(response.body ?: throw IOException("更新内容为空"))
+                    }
+                }
+            } finally {
+                canceller.cancel()
+            }
+        }
+        throw IOException("更新地址跳转过多")
+    }
+
+    internal suspend fun <T> firstAvailable(urls: List<String>, attempt: suspend (String) -> T): T {
+        var failure: Exception? = null
+        for (url in urls) {
+            currentCoroutineContext().ensureActive()
+            try {
+                return attempt(url)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                failure = e
+            }
+        }
+        throw failure ?: IOException("没有可用的更新源")
+    }
+
+    suspend fun fetchLatestUpdate(): RemoteUpdate = withContext(Dispatchers.IO) {
+        try {
+            firstAvailable(sources(BiliClient.prefs.updateMirror)) { url ->
+                val raw = read(url, metadata = true) { body ->
+                    check(body.contentLength() <= MAX_METADATA && !body.source().request(MAX_METADATA + 1))
+                    body.string()
+                }
+                if (url == RELEASES_URL) parseReleases(raw) else parseManifest(raw, mirrored = url != MANIFEST)
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            throw IOException("无法获取更新，请检查网络或设置 GitHub 更新镜像")
         }
     }
 
-    private fun fetchLatestUpdateOnce(url: String): RemoteUpdate {
-        val req =
-            Request.Builder()
-                .url(url)
-                .header("Cache-Control", "no-cache")
-                .get()
-                .build()
-        val call = okHttp.newCall(req)
-        val res = call.execute()
-        res.use { r ->
-            check(r.isSuccessful) { "HTTP ${r.code} ${r.message}" }
-            val body = r.body ?: error("empty body")
-            return parseReleases(body.string())
-        }
+    internal fun parseManifest(raw: String, mirrored: Boolean): RemoteUpdate {
+        val manifest = JSONObject(raw)
+        val version = manifest.getString("version")
+        val code = manifest.get("versionCode")
+        val hash = manifest.getString("sha256")
+        require(validVersion(version) && code is Int && code > 0 && digest.matches(hash))
+        val notes = if (mirrored) "版本信息来自镜像，安装前将核对应用签名、版本和文件摘要。" else manifest.optString("changelog").trim()
+        val update = RemoteUpdate(version, notes, sha256 = hash.lowercase(), versionCode = code.toLong())
+        return update.copy(versions = listOf(update))
     }
 
     internal fun parseReleases(raw: String, debug: Boolean = BuildConfig.DEBUG): RemoteUpdate {
@@ -142,20 +227,22 @@ object ApkUpdater {
             val release = releases.getJSONObject(i)
             if (release.optBoolean("draft") || release.optBoolean("prerelease")) return@mapNotNull null
             val tag = release.optString("tag_name")
-            if (!tag.matches(Regex("""v\d+(?:\.\d+)*""")) || tag == "v0.1.29" || parseVersion(tag) == null) return@mapNotNull null
             val version = tag.removePrefix("v")
+            if (!tag.startsWith("v") || !validVersion(version)) return@mapNotNull null
             val assets = release.optJSONArray("assets") ?: return@mapNotNull null
             val expected = apkUrlFor(version, debug)
-            val hasApk = (0 until assets.length()).any { index ->
-                val asset = assets.getJSONObject(index)
-                asset.optString("state") == "uploaded" && asset.optString("browser_download_url") == expected
+            val asset = (0 until assets.length()).asSequence().map { assets.getJSONObject(it) }.firstOrNull {
+                it.optString("state") == "uploaded" && it.optString("browser_download_url") == expected
+            } ?: return@mapNotNull null
+            val hash = if (asset.isNull("digest")) null else {
+                val value = asset.getString("digest")
+                require(value.startsWith("sha256:") && digest.matches(value.substringAfter(':')))
+                value.substringAfter(':').lowercase()
             }
-            if (!hasApk) return@mapNotNull null
-
             val notes = if (release.isNull("body")) "" else release.optString("body").trim()
             // A release may include the complete Markdown changelog rather than just its own notes.
             val section = if (notes.startsWith("#")) runCatching { parseChangelog(notes) }.getOrNull() else null
-            RemoteUpdate(version, section?.versions?.firstOrNull { it.versionName == version }?.changelog ?: notes)
+            RemoteUpdate(version, section?.versions?.firstOrNull { it.versionName == version }?.changelog ?: notes, sha256 = hash)
         }.sortedWith { a, b -> compareVersion(parseVersion(b.versionName).orEmpty(), parseVersion(a.versionName).orEmpty()) }
         return versions.firstOrNull()?.copy(versions = versions) ?: RemoteUpdate(BuildConfig.VERSION_NAME, "")
     }
@@ -196,14 +283,6 @@ object ApkUpdater {
         }
     }
 
-    fun apkUrlFor(versionName: String): String = apkUrlFor(versionName, BuildConfig.DEBUG)
-
-    private fun apkUrlFor(versionName: String, debug: Boolean): String {
-        val cleanVersion = versionName.trim().removePrefix("v")
-        val suffix = if (debug) "-debug" else ""
-        return "https://github.com/$REPOSITORY/releases/download/v$cleanVersion/NewBiL-v$cleanVersion$suffix.apk"
-    }
-
     private data class VersionHeading(
         val level: Int,
         val versionName: String,
@@ -220,116 +299,71 @@ object ApkUpdater {
     }
 
     fun isRemoteNewer(remoteVersionName: String, currentVersionName: String = BuildConfig.VERSION_NAME): Boolean {
+        if (!validVersion(remoteVersionName)) return false
         val remote = parseVersion(remoteVersionName) ?: return false
-        val current = parseVersion(currentVersionName) ?: return remoteVersionName.trim() != currentVersionName.trim()
+        val current = parseVersion(currentVersionName) ?: return false
         return compareVersion(remote, current) > 0
     }
 
-    suspend fun downloadApkToCache(
+    internal suspend fun downloadApkToCache(
         context: Context,
-        url: String,
+        update: RemoteUpdate,
         onProgress: (Progress) -> Unit,
-    ): File {
-        onProgress(Progress.Connecting)
-
-        val dir = File(context.cacheDir, "test_update").apply { mkdirs() }
-        val part = File(dir, "update.apk.part")
+    ): File = withContext(Dispatchers.IO) {
+        require(isRemoteNewer(update.versionName)) { "禁止安装旧版本" }
+        val dir = File(context.cacheDir, "newbil_updates").apply { mkdirs() }
+        dir.listFiles()?.filter { it.name.startsWith("download-") }?.forEach { it.delete() }
         val target = File(dir, "update.apk")
-        runCatching { part.delete() }
-        runCatching { target.delete() }
-
-        val req = Request.Builder().url(url).get().build()
-        val call = okHttp.newCall(req)
-        val res = call.await()
-        res.use { r ->
-            check(r.isSuccessful) { "HTTP ${r.code} ${r.message}" }
-            val body = r.body ?: error("empty body")
-            val total = body.contentLength().takeIf { it > 0 }
-            withContext(Dispatchers.IO) {
-                body.byteStream().use { input ->
+        if (target.exists()) {
+            onProgress(Progress.Verifying)
+            try {
+                ApkInstaller.verify(context, target, update)
+                return@withContext target
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                check(target.delete()) { "无法替换缓存的更新包" }
+            }
+        }
+        val urls = sources(BiliClient.prefs.updateMirror, update.versionName)
+        firstAvailable(urls) { url ->
+            onProgress(Progress.Connecting(mirror = url != urls.first()))
+            val part = File.createTempFile("download-", ".apk", dir)
+            try {
+                read(url, metadata = false) { body ->
+                    val total = body.contentLength().takeIf { it > 0 }
+                    check(total == null || total <= MAX_APK) { "安装包过大" }
+                    val input = body.byteStream()
                     FileOutputStream(part).use { output ->
                         val buf = ByteArray(32 * 1024)
                         var downloaded = 0L
-
                         var lastEmitAtMs = 0L
-                        var speedAtMs = System.currentTimeMillis()
-                        var speedBytes = 0L
-                        var bytesPerSecond = 0L
-
+                        val start = System.nanoTime()
                         while (true) {
                             ensureActive()
-                            val read = input.read(buf)
-                            if (read <= 0) break
-                            output.write(buf, 0, read)
-                            downloaded += read
-
-                            // Speed estimate (1s window)
-                            speedBytes += read
-                            val nowMs = System.currentTimeMillis()
-                            val speedElapsedMs = nowMs - speedAtMs
-                            if (speedElapsedMs >= 1_000) {
-                                bytesPerSecond = (speedBytes * 1_000L / speedElapsedMs.coerceAtLeast(1)).coerceAtLeast(0)
-                                speedBytes = 0L
-                                speedAtMs = nowMs
-                            }
-
-                            // UI progress: at most 5 updates per second.
-                            if (nowMs - lastEmitAtMs >= 200) {
-                                lastEmitAtMs = nowMs
-                                onProgress(Progress.Downloading(downloadedBytes = downloaded, totalBytes = total, bytesPerSecond = bytesPerSecond))
+                            val count = input.read(buf)
+                            if (count < 0) break
+                            downloaded += count
+                            check(downloaded <= MAX_APK) { "安装包过大" }
+                            output.write(buf, 0, count)
+                            val elapsed = (System.nanoTime() - start) / 1_000_000L
+                            if (elapsed - lastEmitAtMs >= 200) {
+                                lastEmitAtMs = elapsed
+                                onProgress(Progress.Downloading(downloaded, total, downloaded * 1000 / elapsed))
                             }
                         }
-                        output.fd.sync()
+                        check(downloaded > 0 && (total == null || total == downloaded)) { "安装包下载不完整" }
                     }
                 }
+                ensureActive()
+                onProgress(Progress.Verifying)
+                ApkInstaller.verify(context, part, update)
+                ensureActive()
+                check(part.renameTo(target)) { "无法保存更新包" }
+                target
+            } finally {
+                part.delete()
             }
-        }
-
-        check(part.exists() && part.length() > 0) { "downloaded file is empty" }
-        check(part.renameTo(target)) { "rename failed" }
-        return target
-    }
-
-    fun installApk(context: Context, apkFile: File) {
-        val uri = installUriFor(context, apkFile)
-        val intent =
-            Intent(Intent.ACTION_VIEW).apply {
-                addCategory(Intent.CATEGORY_DEFAULT)
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        grantInstallerReadPermissions(context, intent, uri)
-        context.startActivity(intent)
-    }
-
-    @SuppressLint("SetWorldReadable")
-    private fun installUriFor(context: Context, apkFile: File): Uri {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            val authority = "${context.packageName}.fileprovider"
-            FileProvider.getUriForFile(context, authority, apkFile)
-        } else {
-            apkFile.setReadable(true, false)
-            Uri.fromFile(apkFile)
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun grantInstallerReadPermissions(
-        context: Context,
-        intent: Intent,
-        uri: Uri,
-    ) {
-        if (uri.scheme != "content") return
-
-        val installers =
-            context.packageManager.queryIntentActivities(
-                intent,
-                PackageManager.MATCH_DEFAULT_ONLY,
-            )
-        for (installer in installers) {
-            val packageName = installer.activityInfo?.packageName ?: continue
-            context.grantUriPermission(packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
 

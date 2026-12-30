@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "版本号，例如 0.1.32"
+        description: "版本号，例如 0.1.33"
         required: true
-        default: "0.1.32"
+        default: "0.1.33"
       publish:
         description: "同时将调试 APK 发布到 GitHub Releases 和已配置的 R2"
         type: boolean

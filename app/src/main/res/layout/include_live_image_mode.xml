@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="40dp"
+    android:background="@drawable/bg_tab_segmented_track"
+    android:orientation="horizontal">
+
+    <TextView
+        android:id="@+id/btn_cover"
+        android:layout_width="84dp"
+        android:layout_height="match_parent"
+        android:background="@drawable/blbl_tab_pill_bg"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:maxLines="1"
+        android:textColor="@color/blbl_tab_text_color"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/btn_keyframe"
+        android:layout_width="84dp"
+        android:layout_height="match_parent"
+        android:background="@drawable/blbl_tab_pill_bg"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:maxLines="1"
+        android:textColor="@color/blbl_tab_text_color"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+</LinearLayout>

@@ -166,15 +166,9 @@
             </intent-filter>
         </activity-alias>
 
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/test_update_file_paths" />
-        </provider>
+        <receiver
+            android:name=".core.update.InstallStatusReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

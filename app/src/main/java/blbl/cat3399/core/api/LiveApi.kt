@@ -535,40 +535,47 @@ internal object LiveApi {
         return out
     }
 
-    private fun parseLiveRecommendRooms(arr: JSONArray): List<LiveRoomCard> {
+    private fun JsonObj.imageField(name: String): String? =
+        optString(name, "").trim().takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
+
+    private fun JsonObj.keyframe(): String? = imageField("keyframe") ?: imageField("system_cover")
+
+    internal fun parseLiveRecommendRooms(arr: JSONArray): List<LiveRoomCard> {
         val out = ArrayList<LiveRoomCard>(arr.length())
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             val roomId = obj.optLong("roomid").takeIf { it > 0 } ?: continue
             val online = obj.optLong("online").takeIf { it > 0 } ?: 0L
+            val images = OrgJsonObj(obj)
             out.add(
                 LiveRoomCard(
                     roomId = roomId,
                     uid = obj.optLong("uid").takeIf { it > 0 } ?: 0L,
                     title = obj.optString("title", ""),
                     uname = obj.optString("uname", ""),
-                    coverUrl = obj.optString("cover", "").trim(),
+                    coverUrl = images.imageField("cover") ?: images.imageField("user_cover").orEmpty(),
                     faceUrl = obj.optString("face", "").trim().takeIf { it.isNotBlank() },
                     online = online,
-                    isLive = true,
+                    isLive = obj.optInt("live_status", 1) == 1,
                     parentAreaId = obj.optInt("area_v2_parent_id").takeIf { it > 0 },
                     parentAreaName = obj.optString("area_v2_parent_name", "").trim().takeIf { it.isNotBlank() },
                     areaId = obj.optInt("area_v2_id").takeIf { it > 0 },
                     areaName = obj.optString("area_v2_name", "").trim().takeIf { it.isNotBlank() },
-                    keyframe = obj.optString("keyframe", "").trim().takeIf { it.isNotBlank() },
+                    keyframe = images.keyframe(),
                 ),
             )
         }
         return out
     }
 
-    private fun parseLiveAreaRooms(arr: JSONArray): List<LiveRoomCard> {
+    internal fun parseLiveAreaRooms(arr: JSONArray): List<LiveRoomCard> {
         val out = ArrayList<LiveRoomCard>(arr.length())
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             val roomId = obj.optLong("roomid").takeIf { it > 0 } ?: continue
             val online = obj.optLong("online").takeIf { it > 0 } ?: 0L
-            val coverUrl = obj.optString("user_cover").ifBlank { obj.optString("cover") }.trim()
+            val images = OrgJsonObj(obj)
+            val coverUrl = images.imageField("user_cover") ?: images.imageField("cover").orEmpty()
             val areaId = obj.optInt("area_v2_id", obj.optInt("area_id", 0)).takeIf { it > 0 }
             val parentAreaId = obj.optInt("area_v2_parent_id", obj.optInt("parent_id", 0)).takeIf { it > 0 }
             out.add(
@@ -580,7 +587,7 @@ internal object LiveApi {
                     coverUrl = coverUrl,
                     faceUrl = obj.optString("face", "").trim().takeIf { it.isNotBlank() },
                     online = online,
-                    isLive = true,
+                    isLive = obj.optInt("live_status", 1) == 1,
                     parentAreaId = parentAreaId,
                     parentAreaName =
                         obj
@@ -593,7 +600,7 @@ internal object LiveApi {
                             .optString("area_v2_name", obj.optString("area_name", ""))
                             .trim()
                             .takeIf { it.isNotBlank() },
-                    keyframe = obj.optString("system_cover", "").trim().takeIf { it.isNotBlank() },
+                    keyframe = images.keyframe(),
                 ),
             )
         }
@@ -609,7 +616,7 @@ internal object LiveApi {
             uid = obj.optLong("uid").takeIf { it > 0 } ?: 0L,
             title = obj.optString("title", ""),
             uname = obj.optString("uname", ""),
-            coverUrl = obj.optString("room_cover", obj.optString("cover_from_user", "")).trim(),
+            coverUrl = obj.imageField("room_cover") ?: obj.imageField("cover_from_user").orEmpty(),
             faceUrl = obj.optString("face", "").trim().takeIf { it.isNotBlank() },
             online = online,
             isLive = liveStatus == 1,
@@ -617,7 +624,7 @@ internal object LiveApi {
             parentAreaName = obj.optString("area_v2_parent_name", "").trim().takeIf { it.isNotBlank() },
             areaId = obj.optInt("area_id", 0).takeIf { it > 0 },
             areaName = obj.optString("area_name_v2", obj.optString("area_name", "")).trim().takeIf { it.isNotBlank() },
-            keyframe = null,
+            keyframe = obj.keyframe(),
         )
     }
 

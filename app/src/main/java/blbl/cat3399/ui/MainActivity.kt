@@ -76,6 +76,8 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
     private var autoUpdateCheckJob: Job? = null
     private lateinit var userInfoOverlay: DialogUserInfoBinding
     private val userInfoReturnFocus = FocusReturn()
+    private val screenSession = BiliClient.accounts.session
+    private var sidebarUserJob: Job? = null
     private var userInfoLoadJob: Job? = null
     private var userInfoOverlayMode: UserInfoOverlayMode = UserInfoOverlayMode.PROFILE
     private var isSidebarExpanded: Boolean = true
@@ -97,7 +99,7 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
     private var baseUserInfoCardWidth: Int? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        super.onCreate(savedInstanceState?.takeIf { it.getString("screen_session") == screenSession.nonce })
         val safeState = restoredState
         needForceInitialSidebarFocus = safeState == null
         binding = ActivityMainBinding.inflate(layoutInflater.cloneInUserScale(this))
@@ -109,14 +111,14 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
         userInfoOverlay = binding.userInfoOverlay
         initUserInfoOverlay()
 
-        binding.btnSidebarLogin.setOnClickListener { openQrLogin() }
-        binding.ivSidebarUser.setOnClickListener {
-            if (!BiliClient.cookies.hasSessData()) {
+        binding.btnSidebarLogin.setOnClickListener {
+            if (BiliClient.accounts.isGuest || BiliClient.accounts.accounts().isNotEmpty()) {
+                showUserInfoOverlay(switchOnly = true)
+            } else {
                 openQrLogin()
-                return@setOnClickListener
             }
-            showUserInfoOverlay()
         }
+        binding.ivSidebarUser.setOnClickListener { showUserInfoOverlay(switchOnly = !BiliClient.cookies.hasSessData()) }
         binding.btnSidebarSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         binding.btnTopSearch.setOnClickListener {
             val handled = handleSidebarNavClick(SidebarNavAdapter.ID_SEARCH)
@@ -217,6 +219,10 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
 
     override fun onResume() {
         super.onResume()
+        if (screenSession !== BiliClient.accounts.session) {
+            restartAfterSessionChange()
+            return
+        }
         syncSidebarNavState()
         syncSidebarExpansionWithPrefs()
         restoreFocusAfterResume()
@@ -225,7 +231,7 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
         refreshSidebarUser()
         if (isUserInfoOverlayVisible()) {
             if (userInfoOverlayMode == UserInfoOverlayMode.ACCOUNT_SWITCH) {
-                showAccountSwitchPanel(requestFocus = false)
+                showAccountSwitchPanel()
             } else {
                 loadUserInfo()
             }
@@ -245,6 +251,7 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putString("screen_session", screenSession.nonce)
         currentRootNavId?.let { outState.putInt(STATE_KEY_ROOT_NAV_ID, it) }
     }
 
@@ -526,7 +533,7 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
         }
     }
 
-    private fun showUserInfoOverlay() {
+    private fun showUserInfoOverlay(switchOnly: Boolean) {
         if (isUserInfoOverlayVisible()) return
         setSidebarExpanded(expanded = true)
         userInfoReturnFocus.capture(currentFocus)
@@ -536,14 +543,10 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
         binding.mainContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
 
         userInfoOverlay.root.visibility = View.VISIBLE
-        showProfilePanel(requestFocus = false)
-
-        userInfoOverlay.root.post {
-            userInfoOverlay.btnFollowing.requestFocus()
-        }
+        if (switchOnly) showAccountSwitchPanel() else showProfilePanel()
     }
 
-    private fun showProfilePanel(requestFocus: Boolean = true) {
+    private fun showProfilePanel() {
         userInfoOverlayMode = UserInfoOverlayMode.PROFILE
         userInfoOverlay.profileStatsRow.visibility = View.VISIBLE
         userInfoOverlay.profileExpRow.visibility = View.VISIBLE
@@ -553,19 +556,17 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
         userInfoOverlay.accountList.removeAllViews()
         resetUserInfoUi()
         loadUserInfo()
-        if (requestFocus) {
-            userInfoOverlay.btnFollowing.post { userInfoOverlay.btnFollowing.requestFocus() }
-        }
+        userInfoOverlay.btnSwitchAccount.post { userInfoOverlay.btnSwitchAccount.requestFocus() }
     }
 
-    private fun showAccountSwitchPanel(requestFocus: Boolean = true) {
+    private fun showAccountSwitchPanel() {
         userInfoOverlayMode = UserInfoOverlayMode.ACCOUNT_SWITCH
         userInfoLoadJob?.cancel()
         userInfoLoadJob = null
-        BiliClient.accounts.saveCurrentSessionAsActive(
-            appPrefs = BiliClient.prefs,
-            cookies = BiliClient.cookies,
-        )
+        resetUserInfoUi()
+        userInfoOverlay.tvName.setText(if (BiliClient.accounts.isGuest) R.string.guest_current else R.string.action_switch_account)
+        userInfoOverlay.tvMid.setText(if (BiliClient.accounts.isGuest) R.string.guest_return_hint else R.string.guest_switch_hint)
+        userInfoOverlay.ivAvatar.visibility = View.GONE
         userInfoOverlay.profileStatsRow.visibility = View.GONE
         userInfoOverlay.profileExpRow.visibility = View.GONE
         userInfoOverlay.progressExp.visibility = View.GONE
@@ -574,57 +575,68 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
         userInfoOverlay.pbLoading.visibility = View.GONE
         userInfoOverlay.accountSwitchPanel.visibility = View.VISIBLE
         renderAccountSwitchRows()
-        if (requestFocus) {
-            val first = userInfoOverlay.accountList.getChildAt(0) ?: userInfoOverlay.btnAddAccount
-            first.post { first.requestFocus() }
-        }
+        val first = userInfoOverlay.accountList.getChildAt(0) ?: userInfoOverlay.btnAddAccount
+        first.post { first.requestFocus() }
     }
 
     private fun renderAccountSwitchRows() {
         val list = userInfoOverlay.accountList
         list.removeAllViews()
         val accounts = BiliClient.accounts.accounts()
+        if (!BiliClient.accounts.isGuest) list.addView(buildAccountSwitchRow(null))
         for (account in accounts) {
             val row = buildAccountSwitchRow(account)
             list.addView(row)
         }
     }
 
-    private fun buildAccountSwitchRow(account: AccountSessionStore.AccountSummary): TextView {
+    private fun buildAccountSwitchRow(account: AccountSessionStore.AccountSummary?): TextView {
         val row =
             layoutInflater.inflate(
                 R.layout.item_account_switch_row,
                 userInfoOverlay.accountList,
                 false,
             ) as TextView
-        row.text = accountSwitchRowText(account)
+        row.id = View.generateViewId()
+        row.text = account?.let(::accountSwitchRowText) ?: getString(R.string.action_switch_guest)
         row.onFocusChangeListener =
             View.OnFocusChangeListener { _, _ ->
                 userInfoOverlay.card.invalidate()
                 userInfoOverlay.root.invalidate()
             }
         row.setOnClickListener {
-            if (account.isActive) {
+            if (account == null) {
+                changeSession {
+                    BiliClient.accounts.switchToGuest(BiliClient.prefs, BiliClient.cookies)
+                    getString(R.string.guest_current)
+                }
+                return@setOnClickListener
+            }
+            if (account.isActive && BiliClient.cookies.hasSessData()) {
                 showProfilePanel()
                 return@setOnClickListener
             }
-            val switched =
-                BiliClient.accounts.switchToAccount(
-                    accountId = account.id,
-                    appPrefs = BiliClient.prefs,
-                    cookies = BiliClient.cookies,
-                )
-            if (switched == null) {
-                AppToast.show(this, "帐号不存在")
-                showAccountSwitchPanel()
-                return@setOnClickListener
+            changeSession {
+                val switched = BiliClient.accounts.switchToAccount(account.id, BiliClient.prefs, BiliClient.cookies)
+                if (switched == null || account.isActive) "请重新扫码登录" else "已切换帐号"
             }
-            AppToast.show(this, "已切换：${switched.name}")
-            syncSidebarNavState()
-            refreshSidebarUser()
-            showProfilePanel()
         }
         return row
+    }
+
+    private fun changeSession(change: () -> String) {
+        if (screenSession !== BiliClient.accounts.session) return
+        val message = runCatching(change).getOrElse { "帐号切换失败，请检查登录状态或存储空间" }
+        AppToast.show(this, message)
+        if (screenSession !== BiliClient.accounts.session) restartAfterSessionChange()
+    }
+
+    private fun restartAfterSessionChange() {
+        // recreate() would restore cached roots, including the previous user's history and feeds.
+        sidebarUserJob?.cancel()
+        userInfoLoadJob?.cancel()
+        binding.root.visibility = View.INVISIBLE
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     }
 
     private fun accountSwitchRowText(account: AccountSessionStore.AccountSummary): String {
@@ -646,6 +658,8 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
     }
 
     private fun resetUserInfoUi() {
+        blbl.cat3399.core.image.ImageLoader.loadInto(userInfoOverlay.ivAvatar, null)
+        userInfoOverlay.ivAvatar.visibility = View.VISIBLE
         userInfoOverlay.tvName.text = ""
         userInfoOverlay.tvMid.text = ""
         userInfoOverlay.tvFollowing.text = "--"
@@ -661,13 +675,14 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
         userInfoLoadJob?.cancel()
         userInfoOverlay.pbLoading.visibility = View.VISIBLE
         userInfoLoadJob =
-            lifecycleScope.launch {
+            lifecycleScope.launch(screenSession) {
                 runCatching {
                     val nav = BiliApi.nav()
+                    if (screenSession !== BiliClient.accounts.session || userInfoOverlayMode != UserInfoOverlayMode.PROFILE) return@launch
                     val data = nav.optJSONObject("data")
                     val isLogin = data?.optBoolean("isLogin") ?: false
                     if (!isLogin) {
-                        hideUserInfoOverlay()
+                        showAccountSwitchPanel()
                         return@launch
                     }
 
@@ -689,6 +704,7 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
                     val nextExp = parseInt(levelInfo, "next_exp")
 
                     val stat = if (mid > 0) BiliApi.relationStat(mid) else null
+                    if (screenSession !== BiliClient.accounts.session || userInfoOverlayMode != UserInfoOverlayMode.PROFILE) return@launch
 
                     userInfoOverlay.tvName.text = name
                     userInfoOverlay.tvMid.text = getString(R.string.label_uid_fmt, mid.toString())
@@ -711,10 +727,11 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
                         userInfoOverlay.progressExp.visibility = View.GONE
                     }
                 }.onFailure {
+                    if (it is CancellationException || screenSession !== BiliClient.accounts.session) return@launch
                     AppLog.w("MainActivity", "loadUserInfo failed", it)
                     if (!isUserInfoOverlayVisible()) return@launch
                     userInfoOverlay.tvName.text = "加载失败"
-                    userInfoOverlay.tvMid.text = it.message.orEmpty()
+                    userInfoOverlay.tvMid.setText(R.string.error_load_retry)
                 }
                 userInfoOverlay.pbLoading.visibility = View.GONE
             }
@@ -734,15 +751,10 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
             positiveText = getString(R.string.action_logout),
             negativeText = "取消",
             onPositive = {
-                val next =
-                    BiliClient.accounts.removeActiveAccountAndActivateNext(
-                        appPrefs = BiliClient.prefs,
-                        cookies = BiliClient.cookies,
-                    )
-                AppToast.show(this, next?.let { "已退出当前帐号，已切换：${it.name}" } ?: "已退出登录")
-                hideUserInfoOverlay()
-                syncSidebarNavState()
-                refreshSidebarUser()
+                changeSession {
+                    val next = BiliClient.accounts.removeActiveAccountAndActivateNext(BiliClient.prefs, BiliClient.cookies)
+                    if (next == null) "已退出登录" else "已退出当前帐号，已切换到其他帐号"
+                }
             },
         )
     }
@@ -1004,21 +1016,22 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
             ) { selectedUpdate ->
                 ApkUpdateFlow.startDownloadAndInstall(
                     activity = this,
-                    latestVersionHint = selectedUpdate.versionName,
-                    apkUrl = ApkUpdater.apkUrlFor(selectedUpdate.versionName),
+                    update = selectedUpdate,
                 )
             }
     }
 
     private fun refreshSidebarUser() {
+        sidebarUserJob?.cancel()
         val hasCookie = BiliClient.cookies.hasSessData()
-        if (!hasCookie) {
+        if (BiliClient.accounts.isGuest || !hasCookie) {
             showLoggedOut()
             return
         }
-        lifecycleScope.launch {
+        sidebarUserJob = lifecycleScope.launch(screenSession) {
             runCatching {
                 val nav = BiliApi.nav()
+                if (screenSession !== BiliClient.accounts.session) return@launch
                 val data = nav.optJSONObject("data")
                 val isLogin = data?.optBoolean("isLogin") ?: false
                 val avatarUrl = data?.optString("face")?.takeIf { it.isNotBlank() }
@@ -1028,6 +1041,7 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
                     showLoggedOut()
                 }
             }.onFailure {
+                if (it is CancellationException) return@launch
                 AppLog.w("MainActivity", "refreshSidebarUser failed", it)
             }
         }
@@ -1044,6 +1058,14 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
     }
 
     private fun showLoggedOut() {
+        blbl.cat3399.core.image.ImageLoader.loadInto(binding.ivSidebarUser, null)
+        binding.btnSidebarLogin.setText(
+            when {
+                BiliClient.accounts.isGuest -> R.string.sidebar_guest
+                BiliClient.accounts.accounts().isNotEmpty() -> R.string.sidebar_switch_account
+                else -> R.string.sidebar_login
+            },
+        )
         binding.ivSidebarUser.visibility = android.view.View.GONE
         binding.btnSidebarLogin.visibility = android.view.View.VISIBLE
         if (binding.ivSidebarUser.isFocused) {

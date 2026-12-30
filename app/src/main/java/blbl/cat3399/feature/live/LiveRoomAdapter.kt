@@ -13,10 +13,30 @@ import blbl.cat3399.core.ui.cloneInUserScale
 import blbl.cat3399.core.util.Format
 import blbl.cat3399.databinding.ItemLiveCardBinding
 
+internal data class LivePreview(val url: String, val fallback: String? = null)
+
+internal fun LiveRoomCard.preview(useKeyframe: Boolean): LivePreview {
+    val frame = keyframe?.trim()
+    if (!useKeyframe || !isLive || frame.isNullOrBlank() || frame == coverUrl) return LivePreview(coverUrl)
+    return LivePreview(frame, coverUrl.takeIf { it.isNotBlank() })
+}
+
+internal fun List<LiveRoomCard>.positionOfRoom(roomId: Long, hint: Int): Int =
+    if (getOrNull(hint)?.roomId == roomId) hint else indexOfFirst { it.roomId == roomId }
+
 class LiveRoomAdapter(
+    private val ranked: Boolean = false,
     private val onClick: (position: Int, room: LiveRoomCard) -> Unit,
 ) : RecyclerView.Adapter<LiveRoomAdapter.Vh>() {
     private val items = ArrayList<LiveRoomCard>()
+    private object PreviewChanged
+
+    var useKeyframe: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (itemCount > 0) notifyItemRangeChanged(0, itemCount, PreviewChanged)
+        }
 
     init {
         setHasStableIds(true)
@@ -42,6 +62,8 @@ class LiveRoomAdapter(
 
     override fun getItemId(position: Int): Long = items[position].roomId
 
+    fun positionOfRoom(roomId: Long, hint: Int): Int = items.positionOfRoom(roomId, hint)
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Vh {
         val binding =
             ItemLiveCardBinding.inflate(
@@ -52,7 +74,16 @@ class LiveRoomAdapter(
         return Vh(binding)
     }
 
-    override fun onBindViewHolder(holder: Vh, position: Int) = holder.bind(items[position], onClick)
+    override fun onBindViewHolder(holder: Vh, position: Int) =
+        holder.bind(items[position], if (ranked) position + 1 else null, useKeyframe, onClick)
+
+    override fun onBindViewHolder(holder: Vh, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === PreviewChanged }) {
+            holder.bindPreview(items[position], useKeyframe)
+        } else {
+            onBindViewHolder(holder, position)
+        }
+    }
 
     override fun onViewDetachedFromWindow(holder: Vh) {
         holder.resetCoverMotion()
@@ -60,7 +91,7 @@ class LiveRoomAdapter(
     }
 
     override fun onViewRecycled(holder: Vh) {
-        holder.resetCoverMotion()
+        holder.recycle()
         super.onViewRecycled(holder)
     }
 
@@ -74,7 +105,18 @@ class LiveRoomAdapter(
         fun resetCoverMotion() {
             CardMotionEffects.resetFocusCoverMotion(binding.ivCover)
         }
-        fun bind(item: LiveRoomCard, onClick: (position: Int, room: LiveRoomCard) -> Unit) {
+
+        fun recycle() {
+            resetCoverMotion()
+            ImageLoader.loadInto(binding.ivCover, null)
+        }
+
+        fun bindPreview(item: LiveRoomCard, useKeyframe: Boolean) {
+            val preview = item.preview(useKeyframe)
+            ImageLoader.loadInto(binding.ivCover, ImageUrl.cover(preview.url), fallbackUrl = preview.fallback?.let(ImageUrl::cover))
+        }
+
+        fun bind(item: LiveRoomCard, rank: Int?, useKeyframe: Boolean, onClick: (position: Int, room: LiveRoomCard) -> Unit) {
             binding.tvTitle.text = item.title
             binding.tvSubtitle.text =
                 buildString {
@@ -89,9 +131,14 @@ class LiveRoomAdapter(
                         append("未开播")
                     }
                 }
-            binding.tvOnline.text = if (item.isLive) Format.count(item.online) else "-"
+            binding.tvOnline.text = when {
+                !item.isLive -> "-"
+                rank != null -> "人气 ${Format.count(item.online)}"
+                else -> Format.count(item.online)
+            }
+            binding.tvBadge.text = if (rank != null) "第 $rank 名" else "LIVE"
             binding.tvBadge.visibility = if (item.isLive) View.VISIBLE else View.GONE
-            ImageLoader.loadInto(binding.ivCover, ImageUrl.cover(item.coverUrl))
+            bindPreview(item, useKeyframe)
 
             applyStatsOverlayTranslation()
 

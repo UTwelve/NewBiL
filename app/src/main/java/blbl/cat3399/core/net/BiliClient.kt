@@ -5,6 +5,8 @@ import blbl.cat3399.core.account.AccountSessionStore
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.prefs.AppPrefs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
 import okhttp3.FormBody
@@ -56,12 +58,33 @@ object BiliClient {
     private var wbiKeys: WbiSigner.Keys? = null
 
     fun init(context: Context) {
-        prefs = AppPrefs(context.applicationContext)
-        accounts = AccountSessionStore(context.applicationContext)
+        accounts = AccountSessionStore(context.applicationContext) {
+            apiOkHttp.dispatcher.cancelAll()
+            wbiKeys = null
+            buildSessionClients()
+            blbl.cat3399.feature.cast.WatchLaterRelayMonitor.onSessionChanged()
+        }
+        prefs = AppPrefs(context.applicationContext) { accounts.isGuest }
         cookies = CookieStore(context.applicationContext)
+        accounts.enforceGuestOnStartup(prefs, cookies)
+        buildSessionClients()
+    }
+
+    private fun buildSessionClients() {
+        val owner = accounts.session
+        val guest = accounts.isGuest
         val dns = ipv4OnlyDns { prefs.ipv4OnlyEnabled }
         val baseClient = OkHttpClient.Builder()
-            .cookieJar(cookies)
+            .cookieJar(accounts.sessionCookieJar(cookies))
+            .addInterceptor { chain ->
+                if (owner !== accounts.session) throw IOException("帐号已切换")
+                val request = chain.request()
+                if (guest && (request.header("x-bili-mid") != null || request.header("Cookie")?.contains("SESSDATA=") == true ||
+                        request.url.queryParameter("access_key")?.isNotBlank() == true)) {
+                    throw IOException("游客模式不使用登录凭据")
+                }
+                chain.proceed(request)
+            }
             .dns(dns)
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
@@ -147,15 +170,18 @@ object BiliClient {
         accounts.clearAllAccountsAndCurrentSession(appPrefs = prefs, cookies = cookies)
     }
 
-    private fun clientFor(url: String, noCookies: Boolean = false): OkHttpClient {
+    private suspend fun clientFor(url: String, noCookies: Boolean = false): OkHttpClient {
+        val owner = currentCoroutineContext()[AccountSessionStore.Session]
         val host = runCatching { url.toHttpUrl().host }.getOrNull().orEmpty()
-        return if (
-            host.endsWith("hdslb.com") ||
-            host.contains("bilivideo.com") ||
-            host.contains("bilivideo.cn") ||
-            host.contains("mcdn.bilivideo")
-        ) cdnOkHttp else apiOkHttp
-            .let { if (noCookies) apiOkHttpNoCookies else apiOkHttp }
+        return synchronized(accounts) {
+            if (owner != null && owner !== accounts.session) throw CancellationException("帐号已切换")
+            when {
+                host.endsWith("hdslb.com") || host.contains("bilivideo.com") ||
+                    host.contains("bilivideo.cn") || host.contains("mcdn.bilivideo") -> cdnOkHttp
+                noCookies -> apiOkHttpNoCookies
+                else -> apiOkHttp
+            }
+        }
     }
 
     suspend fun requestString(
