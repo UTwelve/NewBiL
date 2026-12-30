@@ -18,8 +18,10 @@
     <string name="bgm_removed">已取消本地追番</string>
     <string name="bgm_score">%1$s · %2$.1f 分</string>
     <string name="bgm_hint">点击搜番 · 长按切换本地追番 · 再点当前标签刷新</string>
-    <string name="bgm_cached">缓存于 %1$s</string>
-    <string name="bgm_refresh_failed">刷新失败</string>
+    <string name="bgm_cached">Bangumi · %1$s</string>
+    <string name="bgm_bundled">内置番表 · %1$s</string>
+    <string name="bgm_backup">备用番表 · %1$s</string>
+    <string name="bgm_refresh_failed">更新失败，保留原数据</string>
     <string name="bgm_loading">正在加载 Bangumi 放送日历…</string>
     <string name="bgm_unavailable">无法加载日历，请检查网络后再点当前标签重试</string>
     <string name="bgm_empty_day">这一天暂无新番</string>

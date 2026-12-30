@@ -45,7 +45,14 @@ internal class BgmCalendarAdapter(
             tvAccessBadgeText.setText(R.string.bgm_followed)
             val day = context.resources.getStringArray(R.array.bgm_weekdays)[item.day - 1]
             tvSubtitle.text = item.score?.let { context.getString(R.string.bgm_score, day, it) } ?: day
-            ImageLoader.loadInto(ivCover, item.cover, fetchBytes = BgmSource::cover)
+            tvCoverFallback.text = item.title
+            tvCoverFallback.isVisible = item.cover == null
+            val app = context.applicationContext
+            ImageLoader.loadInto(
+                ivCover, item.cover,
+                onLoadFailed = { tvCoverFallback.isVisible = true },
+                fetchBytes = { BgmSource.cover(app, it) },
+            )
             root.setOnClickListener { onSearch(item.title) }
             root.setOnLongClickListener {
                 onToggle(item)

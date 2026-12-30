@@ -145,12 +145,12 @@ class BgmCalendarFragment : Fragment(R.layout.fragment_bgm_calendar), TabContent
         loading = viewLifecycleOwner.lifecycleScope.launch {
             try {
                 follows = BgmSource.follows(context)
-                if (!force) schedule = BgmSource.cached(context) ?: schedule
+                if (!force || schedule == null) schedule = BgmSource.initial(schedule, BgmSource.cached(context))
                 failed = false
                 render()
                 if (!force && schedule?.isFresh() == true) return@launch
                 b.grid.root.isRefreshing = true
-                schedule = BgmSource.refresh(context)
+                schedule = BgmSource.refresh(context, schedule)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -204,10 +204,15 @@ class BgmCalendarFragment : Fragment(R.layout.fragment_bgm_calendar), TabContent
             else -> R.string.bgm_loading
         })
         b.status.text = buildList {
-            if (failed) add(getString(R.string.bgm_refresh_failed))
             schedule?.let {
                 val stamp = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it.updated))
-                add(getString(R.string.bgm_cached, stamp))
+                val label = when (it.origin) {
+                    BgmSource.Origin.BUNDLED -> R.string.bgm_bundled
+                    BgmSource.Origin.BACKUP -> R.string.bgm_backup
+                    BgmSource.Origin.OFFICIAL -> R.string.bgm_cached
+                }
+                add(getString(label, stamp))
+                if (failed) add(getString(R.string.bgm_refresh_failed))
             }
             add(getString(R.string.bgm_hint))
         }.joinToString(" · ")

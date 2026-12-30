@@ -37,6 +37,7 @@ object ImageLoader {
         maxDecodeWidthPx: Int = 0,
         preferRgb565: Boolean = false,
         fallbackUrl: String? = null,
+        onLoadFailed: (() -> Unit)? = null,
         fetchBytes: suspend (String) -> ByteArray = { BiliClient.getBytes(it) },
     ) {
         val normalized = normalizeImageUrl(url)
@@ -93,7 +94,9 @@ object ImageLoader {
             if (isActive && !fallbackUrl.isNullOrBlank() && view.getTag(R.id.tag_image_loader_url) == normalized &&
                 normalizeImageUrl(fallbackUrl) != normalized
             ) {
-                loadInto(view, fallbackUrl, maxDecodeWidthPx, preferRgb565)
+                loadInto(view, fallbackUrl, maxDecodeWidthPx, preferRgb565, onLoadFailed = onLoadFailed, fetchBytes = fetchBytes)
+            } else if (isActive && view.getTag(R.id.tag_image_loader_url) == normalized) {
+                onLoadFailed?.invoke()
             }
         }
         inFlight[view] = job

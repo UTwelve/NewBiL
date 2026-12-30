@@ -1,5 +1,9 @@
 package blbl.cat3399.feature.bgm
 
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -7,6 +11,68 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BgmCalendarTest {
+    private val assets = listOf(File("src/main/assets/bgm"), File("app/src/main/assets/bgm")).first { it.isDirectory }
+    private val backup by lazy { File(assets, "calendar.json").readText() }
+
+    @Test fun coldStartHasAWholeWeekAndBundledWebpPostersWithoutNetwork() {
+        val seed = BgmSource.parseWeek(backup, BgmSource.Origin.BUNDLED, 0)
+        val first = requireNotNull(BgmSource.initial(null, seed))
+        assertTrue(!first.isFresh())
+        assertEquals((1..7).toSet(), first.entries.map { it.day }.toSet())
+        val images = first.entries.mapNotNull { it.cover }
+        assertTrue(images.isNotEmpty())
+        for (url in images) {
+            val data = File(assets, "covers/${url.substringAfterLast('/')}.webp").readBytes()
+            assertEquals("RIFF", String(data, 0, 4, Charsets.US_ASCII))
+            assertEquals("WEBP", String(data, 8, 4, Charsets.US_ASCII))
+        }
+    }
+
+    @Test fun timeoutUsesValidatedBackupAndAValidDirectResultNeedsNoMirror() = runBlocking {
+        val calls = mutableListOf<String>()
+        val (fallback, _) = BgmSource.fetchWeek("", null) { url ->
+            calls.add(url)
+            if (calls.size == 1) throw IOException("timeout")
+            backup
+        }
+        assertEquals(2, calls.size)
+        assertEquals(BgmSource.Origin.BACKUP, fallback.origin)
+        assertTrue(fallback.isFresh())
+        calls.clear()
+        val (direct, _) = BgmSource.fetchWeek("https://mirror.example/", null) { url ->
+            calls.add(url)
+            JSONObject(backup).getJSONArray("days").toString()
+        }
+        assertEquals(listOf("https://api.bgm.tv/calendar"), calls)
+        assertEquals(fallback.entries, direct.entries)
+        assertEquals(BgmSource.Origin.OFFICIAL, direct.origin)
+    }
+
+    @Test fun malformedDataUsesConfiguredMirrorAndCannotRollBackCache() = runBlocking {
+        val calls = mutableListOf<String>()
+        val (fallback, _) = BgmSource.fetchWeek("https://mirror.example/", null) { url ->
+            calls.add(url)
+            when (calls.size) {
+                1 -> "<html>error</html>"
+                2 -> """{"updated":1,"days":[]}"""
+                else -> backup
+            }
+        }
+        assertEquals(3, calls.size)
+        assertTrue(calls[2].startsWith("https://mirror.example/https://raw.githubusercontent.com/UTwelve/"))
+        val newer = fallback.copy(updated = fallback.updated + 1)
+        val failed = runCatching { BgmSource.fetchWeek("", newer) { backup } }
+        assertTrue(failed.exceptionOrNull() is IOException)
+        assertEquals(newer, BgmSource.initial(newer, fallback))
+    }
+
+    @Test fun cancellationNeverStartsBackup() = runBlocking {
+        var calls = 0
+        val result = runCatching { BgmSource.fetchWeek("", null) { calls++; throw CancellationException() } }
+        assertTrue(result.exceptionOrNull() is CancellationException)
+        assertEquals(1, calls)
+    }
+
     @Test
     fun parsesWeekdayBucketsAndUsesChineseNameBeforeOriginal() {
         val entries = parseBgmCalendar(

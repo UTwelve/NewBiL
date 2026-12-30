@@ -65,7 +65,9 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 
 ## 追番与跳过
 
-- **Bangumi 追番**：在首页按星期浏览[独立日历](https://api.bgm.tv/calendar)，长按卡片加入或移出本机追番，点击标题进入站内番剧搜索。无需平台登录，不改动平台追番记录。已自定义首页时请手动勾选该标签。日历缓存 3 小时，网络异常时保留最近一次成功的数据；本地收藏不是 Bangumi 账号云端同步。
+- **Bangumi 追番**：在首页按星期浏览[独立日历](https://api.bgm.tv/calendar)，长按卡片加入或移出本机追番，点击标题进入站内番剧搜索。无需平台登录，不改动平台追番记录。已自定义首页时请手动勾选该标签。本地收藏不是 Bangumi 账号云端同步。
+- **弱网与离线**：优先显示本机缓存与安装包内较新的番表，再从 Bangumi 刷新。官方请求超时或数据异常时，尝试[仓库备用番表](https://raw.githubusercontent.com/UTwelve/NewBiL/bgm-data/calendar.json)，最后尝试已配置的 GitHub 镜像（须支持完整 raw 地址）。不附带账号 Cookie。成功后缓存 3 小时，再点当前星期可手动刷新。内置和备用番表为快照，页面标注来源及采集时间，不代表实时排期。无网络时可看已有日历和本地追番，搜索播放仍需联网。
+- 番表及小尺寸预览图源自 [Bangumi 番组计划](https://bgm.tv/calendar)，封面权利归原权利人所有。包内已收录的海报无需联网，新封面尝试从 `lain.bgm.tv` 加载；缺图时显示片名。备用番表在 Android Release 成功构建后刷新，也可手动运行 [Bangumi Calendar](https://github.com/UTwelve/NewBiL/actions/workflows/bangumi-calendar.yml)，只更新 `bgm-data` 分支。
 - **播放设置**：官方片头、官方片尾各有开关，均不要求开启社区空降。需片源提供对应标记。社区各类型可单独选择总是、仅一次、手动、仅标记或禁用。手动时可在控制栏隐藏后按确认键，或点提示跳过。进度条按类型分色，弹幕高能曲线可单独关闭。
 - **断流恢复**：ExoPlayer 点播异常时，从已成功读取的位置继续，单次打开最多重连两次。直播与 IjkPlayer 使用各自的恢复逻辑。
 
@@ -90,7 +92,7 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 本地正式构建启用 R8 和资源压缩。将自己的签名库放在 `keystore/release.keystore`，通过环境变量配置下方的两项密码和密钥别名。不要提交签名库或密码。
 
 ```
-./gradlew :app:assembleRelease -PversionName=0.1.33 -PversionCode=7
+./gradlew :app:assembleRelease -PversionName=0.1.34 -PversionCode=8
 ```
 
 ## GitHub Actions
