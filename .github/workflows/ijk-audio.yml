@@ -18,6 +18,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
       - name: Enable AC-3 and E-AC-3 in the pinned Android build
         run: |
           set -euo pipefail
