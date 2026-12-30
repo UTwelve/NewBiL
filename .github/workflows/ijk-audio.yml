@@ -39,7 +39,18 @@ jobs:
         working-directory: FFToolChain
         run: |
           set -eo pipefail
-          ./main.sh install -p android -l 'soundtouch yuv openssl xml2'
+          # The original 2025 prebuilt URLs were removed. Check published hashes before extraction.
+          dest=build/product/android/universal
+          mkdir -p "$dest"
+          getlib() {
+            curl -fsSL --retry 3 "https://github.com/debugly/MRFFToolChainBuildShell/releases/download/$1/$2.zip" -o "$RUNNER_TEMP/$2.zip"
+            echo "$3  $RUNNER_TEMP/$2.zip" | sha256sum -c -
+            unzip -oq "$RUNNER_TEMP/$2.zip" -d "$dest"
+          }
+          getlib soundtouch-2.4.0-19-261113174325 soundtouch-android-universal-2.4.0-19 f9e5e612dd9c3392f9438d3ce7d98cb5b2629becdb2f4a908dc7accc7fb8bf84
+          getlib yuv-main-f94b8cf7-19-261113174054 yuv-android-universal-main-f94b8cf7-19 1fdff6d176e567f2b63c5e8ba7c0174992c349d274df00b14d269f384de439e2
+          getlib openssl-1.1.1w-19-261113174441 openssl-android-universal-1.1.1w-19 4db59366fb8b5926d7f57427fc415935f4d5d8c4866fe2c384c60993ee365d32
+          getlib xml2-2.15.3-260827104329 xml2-android-universal-2.15.3 5fec74d5bfc41fab86ba03941475173ed4b785a232075ad974f69b577290264d
           ./main.sh init -p android -l ijkffmpeg7
       - name: Build FFmpeg for the four Android ABIs
         working-directory: FFToolChain
@@ -58,10 +69,18 @@ jobs:
             for flag in --enable-decoder=ac3 --enable-decoder=eac3 --enable-decoder=aac --enable-demuxer=dash --enable-libxml2; do
               grep -qF -- "$flag" "$RUNNER_TEMP/$abi.txt"
             done
-            grep -qF 'Dolby Digital Plus' "$RUNNER_TEMP/$abi.txt"
+            arch=$abi
+            case "$abi" in arm64-v8a) arch=arm64;; armeabi-v7a) arch=armv7a;; esac
+            lib=FFToolChain/build/product/android/universal/ijkffmpeg/ijkffmpeg-$arch/lib/libavcodec.a
+            "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" "$lib" > "$RUNNER_TEMP/$abi.symbols"
+            for codec in ac3 eac3; do
+              grep -E " [DR] ff_${codec}_decoder$" "$RUNNER_TEMP/$abi.symbols"
+              grep -E " U ff_${codec}_decoder$" "$RUNNER_TEMP/$abi.symbols"
+            done
             sha256sum "$RUNNER_TEMP/$abi.so"
           done
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
           name: ijkplayer-ac3-eac3
           path: android/ijkplayer/ijkplayer-cmake/build/outputs/aar/ijkplayer-cmake-release.aar
