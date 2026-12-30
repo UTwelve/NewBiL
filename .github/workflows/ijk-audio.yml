@@ -51,6 +51,14 @@ jobs:
           getlib yuv-main-f94b8cf7-19-261113174054 yuv-android-universal-main-f94b8cf7-19 1fdff6d176e567f2b63c5e8ba7c0174992c349d274df00b14d269f384de439e2
           getlib openssl-1.1.1w-19-261113174441 openssl-android-universal-1.1.1w-19 4db59366fb8b5926d7f57427fc415935f4d5d8c4866fe2c384c60993ee365d32
           getlib xml2-2.15.3-260827104329 xml2-android-universal-2.15.3 5fec74d5bfc41fab86ba03941475173ed4b785a232075ad974f69b577290264d
+          for pc in "$dest"/*/*/lib/pkgconfig/*.pc; do
+            prefix=$(realpath "$(dirname "$pc")/../..")
+            sed -i "s|^prefix=.*|prefix=$prefix|" "$pc"
+          done
+          for arch in armv7a arm64 x86 x86_64; do
+            test -f "$dest/xml2/xml2-$arch/include/libxml2/libxml/xmlversion.h"
+            test -f "$dest/openssl/openssl-$arch/include/openssl/ssl.h"
+          done
           ./main.sh init -p android -l ijkffmpeg7
       - name: Build FFmpeg for the four Android ABIs
         working-directory: FFToolChain
