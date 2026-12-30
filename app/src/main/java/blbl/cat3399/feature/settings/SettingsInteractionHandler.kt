@@ -26,7 +26,6 @@ import blbl.cat3399.core.io.DocumentExporter
 import blbl.cat3399.core.io.DocumentPickerContract
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.log.LogExporter
-import blbl.cat3399.core.log.LogUploadClient
 import blbl.cat3399.core.net.BiliClient
 import blbl.cat3399.core.prefs.AppConfigBackup
 import blbl.cat3399.core.prefs.AppPrefs
@@ -45,7 +44,6 @@ import blbl.cat3399.core.ui.popup.PopupActionRole
 import blbl.cat3399.core.update.ApkUpdateFlow
 import blbl.cat3399.core.update.ApkUpdater
 import blbl.cat3399.feature.player.engine.IjkPlayerPlugin
-import blbl.cat3399.feature.player.engine.IjkPlayerPluginUi
 import blbl.cat3399.feature.player.AudioBalanceLevel
 import blbl.cat3399.feature.player.PlaybackSettingChoices
 import blbl.cat3399.feature.player.PlayerCustomShortcutCatalog
@@ -61,7 +59,6 @@ import blbl.cat3399.ui.MainActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -96,7 +93,6 @@ class SettingsInteractionHandler(
     private var testUpdateJob: Job? = null
     private var testUpdateCheckJob: Job? = null
     private var exportLogsJob: Job? = null
-    private var uploadLogsJob: Job? = null
     private var clearCacheJob: Job? = null
     private var cacheSizeJob: Job? = null
     private var configTransferJob: Job? = null
@@ -105,7 +101,9 @@ class SettingsInteractionHandler(
     fun onSectionShown(sectionName: String) {
         when (sectionName) {
             "通用设置" -> updateCacheSize(force = false)
-            "关于应用" -> ensureTestUpdateChecked(force = false, refreshUi = false)
+            "关于应用" -> if (BiliClient.prefs.autoUpdateCheckEnabled) {
+                ensureTestUpdateChecked(force = false, refreshUi = false)
+            }
         }
     }
 
@@ -401,103 +399,22 @@ class SettingsInteractionHandler(
         }
     }
 
-    private fun showUploadLogsDialog() {
-        if (uploadLogsJob?.isActive == true) {
-            AppToast.show(activity, "正在上传…")
-            return
-        }
-
+    private fun confirmLogExport() {
         AppPopup.confirm(
             context = activity,
-            title = "上传日志",
-            message =
-                "将日志上传给开发者便于排查问题。\n\n" +
-                    "会随日志附带设备、版本、屏幕和非登录配置元数据，不包含登录 Cookie。\n\n" +
-                    "反馈问题时请带上上传成功后显示的文件名。",
-            positiveText = "上传",
-            negativeText = "取消",
-            cancelable = true,
-            onPositive = { startUploadLogs() },
+            title = "导出诊断日志",
+            message = "导出文件含运行日志、设备型号、应用版本和部分设置。NewBiL 不会自动发送文件。\n\n分享前请检查内容，移除个人信息和登录凭据。请勿在公开反馈中附上完整日志。",
+            positiveText = "继续导出",
+            onPositive = {
+                val prepared = prepareLogsExport()
+                launchDocumentExport(
+                    request = DocumentPickerContract.Request.Create(mimeType = LogExporter.ZIP_MIME, fileName = prepared.fileName),
+                    onUriSelected = { uri -> exportLogsToUri(uri = uri, prepared = prepared) },
+                    onFallbackToLocal = { exportLogsToLocalFile(prepared) },
+                    logTag = "logs",
+                )
+            },
         )
-    }
-
-    private fun startUploadLogs() {
-        uploadLogsJob?.cancel()
-        val popup =
-            AppPopup.progress(
-                context = activity,
-                title = "上传日志",
-                status = "准备中…",
-                negativeText = "取消",
-                cancelable = false,
-                onNegative = { uploadLogsJob?.cancel() },
-            )
-
-        uploadLogsJob =
-            activity.lifecycleScope.launch {
-                var exportedFile: File? = null
-                try {
-                    val nowMs = System.currentTimeMillis()
-                    val deviceUuid = BiliClient.prefs.deviceUuid
-                    val epochSeconds = (nowMs / 1000L).coerceAtLeast(0L)
-                    val deviceId8 = deviceUuid.replace("-", "").take(8).ifBlank { "unknown00" }
-                    val fileName = "${epochSeconds}-${deviceId8}.zip"
-
-                    popup?.updateProgress(null)
-                    popup?.updateStatus("打包中…")
-                    val export =
-                        withContext(Dispatchers.IO) {
-                            LogExporter.exportToLocalFile(
-                                context = activity,
-                                nowMs = nowMs,
-                                fileNameOverride = fileName,
-                                extras = ::buildLogExportExtras,
-                            ).also { exportedFile = it.file }
-                        }
-
-                    currentCoroutineContext().ensureActive()
-                    popup?.updateProgress(0)
-                    popup?.updateStatus("上传中… 0%")
-                    var lastPct = -1
-                    var lastUpdateAtMs = 0L
-                    val receipt = withContext(Dispatchers.IO) {
-                        LogUploadClient.uploadZip(
-                            file = export.file,
-                            fileName = export.fileName,
-                            onProgress = { sentBytes, totalBytes ->
-                                if (totalBytes <= 0L) return@uploadZip
-                                val pct = ((sentBytes.coerceAtLeast(0L) * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                                val now = System.currentTimeMillis()
-                                if (pct == lastPct && now - lastUpdateAtMs < 80L) return@uploadZip
-                                lastPct = pct
-                                lastUpdateAtMs = now
-                                val hint = "${SettingsText.formatBytes(sentBytes)}/${SettingsText.formatBytes(totalBytes)}"
-                                popup?.updateProgress(pct)
-                                popup?.updateStatus("上传中… ${pct}% $hint")
-                            },
-                        )
-                    }
-
-                    AppLog.i("Settings", "upload logs success file=${export.fileName} key=${receipt.key} id=${receipt.id.orEmpty()} size=${receipt.sizeBytes}")
-
-                    popup?.dismiss()
-                    showFileResultPopup(
-                        title = "上传成功",
-                        fileName = export.fileName,
-                    )
-                } catch (_: CancellationException) {
-                    popup?.dismiss()
-                } catch (t: Throwable) {
-                    popup?.dismiss()
-                    AppLog.w("Settings", "upload logs failed", t)
-                    val msg = t.message?.takeIf { it.isNotBlank() } ?: "未知错误"
-                    AppToast.showLong(activity, "上传失败：$msg")
-                } finally {
-                    withContext(NonCancellable + Dispatchers.IO) {
-                        exportedFile?.let { runCatching { it.delete() } }
-                    }
-                }
-            }
     }
 
     private fun showFileResultPopup(
@@ -536,15 +453,12 @@ class SettingsInteractionHandler(
         )
     }
 
-    private fun formatUploadTimestamp(nowMs: Long): String {
+    private fun formatExportTimestamp(nowMs: Long): String {
         val sdf = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US)
         return runCatching { sdf.format(Date(nowMs)) }.getOrNull()?.takeIf { it.isNotBlank() } ?: nowMs.toString()
     }
 
-    private fun buildUploadMetaJson(
-        nowMs: Long,
-        deviceUuid: String,
-    ): String {
+    private fun buildExportMetaJson(nowMs: Long): String {
         val tzId = runCatching { java.util.TimeZone.getDefault().id }.getOrNull().orEmpty()
         val locale = runCatching { Locale.getDefault() }.getOrNull()
         val localeTag = runCatching { locale?.toLanguageTag() }.getOrNull().orEmpty()
@@ -553,9 +467,8 @@ class SettingsInteractionHandler(
         val json =
             JSONObject()
                 .put("schema", LogExporter.METADATA_SCHEMA)
-                .put("device_uuid", deviceUuid)
                 .put("export_at_ms", nowMs)
-                .put("export_at", formatUploadTimestamp(nowMs))
+                .put("export_at", formatExportTimestamp(nowMs))
                 .put("time_zone", tzId)
                 .put("locale", localeTag)
                 .put(
@@ -578,18 +491,13 @@ class SettingsInteractionHandler(
                         .put("ram", SettingsText.ramText(activity))
                         .put("hardware_decoder", SettingsText.hardDecoderSupportText()),
                 )
-                .put(
-                    "account",
-                    JSONObject()
-                        .put("is_logged_in", BiliClient.cookies.hasSessData()),
-                )
-                .put("screen", buildUploadScreenJson())
+                .put("screen", buildExportScreenJson())
                 .put("prefs_snapshot", prefs.exportDiagnosticsSnapshotJson())
 
         return json.toString(2)
     }
 
-    private fun buildUploadScreenJson(): JSONObject {
+    private fun buildExportScreenJson(): JSONObject {
         val res = activity.resources
         val dm = res.displayMetrics
         val cfg = res.configuration
@@ -671,7 +579,7 @@ class SettingsInteractionHandler(
     }
 
     private fun buildLogExportExtras(): List<LogExporter.ZipExtra> {
-        val metaJson = buildUploadMetaJson(nowMs = System.currentTimeMillis(), deviceUuid = BiliClient.prefs.deviceUuid)
+        val metaJson = buildExportMetaJson(nowMs = System.currentTimeMillis())
         return listOf(
             LogExporter.ZipExtra(
                 path = "meta.json",
@@ -783,19 +691,7 @@ class SettingsInteractionHandler(
             SettingId.ClearCache -> showClearCacheDialog(state.currentSectionIndex, entry.id)
             SettingId.ConfigTransfer -> showConfigTransferDialog()
             SettingId.ClearLogin -> showClearLoginDialog(state.currentSectionIndex, entry.id)
-            SettingId.ExportLogs -> {
-                val prepared = prepareLogsExport()
-                launchDocumentExport(
-                    request = DocumentPickerContract.Request.Create(mimeType = LogExporter.ZIP_MIME, fileName = prepared.fileName),
-                    onUriSelected = { uri -> exportLogsToUri(uri = uri, prepared = prepared) },
-                    onFallbackToLocal = { exportLogsToLocalFile(prepared) },
-                    logTag = "logs",
-                )
-            }
-
-            SettingId.UploadLogs -> {
-                showUploadLogsDialog()
-            }
+            SettingId.ExportLogs -> confirmLogExport()
 
             SettingId.AutoUpdateCheckEnabled -> {
                 prefs.autoUpdateCheckEnabled = !prefs.autoUpdateCheckEnabled
@@ -1447,20 +1343,14 @@ class SettingsInteractionHandler(
                 ) { selected ->
                     val value =
                         when (selected) {
-                            "IjkPlayer" -> blbl.cat3399.core.prefs.AppPrefs.PLAYER_ENGINE_IJK
-                            else -> blbl.cat3399.core.prefs.AppPrefs.PLAYER_ENGINE_EXO
+                            "IjkPlayer" -> AppPrefs.PLAYER_ENGINE_IJK
+                            else -> AppPrefs.PLAYER_ENGINE_EXO
                         }
-                    if (prefs.playerEngineKind == value &&
-                        (value != AppPrefs.PLAYER_ENGINE_IJK || IjkPlayerPlugin.status(activity) == IjkPlayerPlugin.InstallStatus.Installed)
-                    ) return@showChoiceDialog
-                    if (value == blbl.cat3399.core.prefs.AppPrefs.PLAYER_ENGINE_IJK) {
-                        IjkPlayerPluginUi.ensureInstalled(activity) {
-                            prefs.playerEngineKind = value
-                            AppToast.show(activity, "播放器内核：$selected（下次播放生效）")
-                            renderer.refreshSection(entry.id)
-                        }
+                    if (value == AppPrefs.PLAYER_ENGINE_IJK && IjkPlayerPlugin.status(activity) != IjkPlayerPlugin.InstallStatus.Installed) {
+                        AppToast.showLong(activity, "当前设备不支持 IjkPlayer，请使用 ExoPlayer")
                         return@showChoiceDialog
                     }
+                    if (prefs.playerEngineKind == value) return@showChoiceDialog
 
                     prefs.playerEngineKind = value
                     AppToast.show(activity, "播放器内核：$selected（下次播放生效）")
@@ -1596,13 +1486,25 @@ class SettingsInteractionHandler(
                 }
             }
 
-            SettingId.ProjectUrl -> showProjectDialog()
-
-            SettingId.QqGroup -> {
-                copyToClipboard(label = "QQ交流群", text = SettingsConstants.QQ_GROUP, toastText = "已复制群号：${SettingsConstants.QQ_GROUP}")
-            }
-
-            SettingId.PlayerKernelCheck -> handlePlayerKernelCheck()
+            SettingId.ProjectUrl -> showLinkDialog(entry.title, SettingsConstants.PROJECT_URL)
+            SettingId.Feedback -> showLinkDialog(
+                entry.title,
+                SettingsConstants.FEEDBACK_URL,
+                "GitHub Issues 对所有人公开。请说明应用版本、设备型号和复现步骤，勿公开账号、登录凭据或完整日志。",
+            )
+            SettingId.UsageGuide -> AppPopup.message(
+                context = activity,
+                title = entry.title,
+                message = activity.getString(R.string.disclaimer_message),
+                positiveText = "关闭",
+            )
+            SettingId.Credits -> AppPopup.message(
+                context = activity,
+                title = entry.title,
+                message = "NewBiL 基于 cat3399 的 blbl 项目独立开发与维护。感谢原作者及所有贡献者。\n\n感谢 BBLL、PiliPlus、bilibili-API-collect、IjkPlayer 和 AndroidX Media3 等项目，也感谢参与测试和反馈的用户。",
+                positiveText = "关闭",
+            )
+            SettingId.PlayerKernelCheck -> Unit
 
             SettingId.CheckUpdate -> {
                 when (val checkState = state.testUpdateCheckState) {
@@ -1621,26 +1523,6 @@ class SettingsInteractionHandler(
             }
 
             else -> AppLog.i("Settings", "click id=${entry.id.key} title=${entry.title}")
-        }
-    }
-
-    private fun handlePlayerKernelCheck() {
-        when (IjkPlayerPlugin.status(activity)) {
-            IjkPlayerPlugin.InstallStatus.Unsupported -> {
-                AppToast.showLong(activity, "当前设备不支持 IjkPlayer（ABI=${Build.SUPPORTED_ABIS.joinToString()}）")
-            }
-
-            IjkPlayerPlugin.InstallStatus.Installed -> {
-                AppToast.show(activity, "播放器内核已是最新")
-            }
-
-            IjkPlayerPlugin.InstallStatus.NotInstalled,
-            IjkPlayerPlugin.InstallStatus.NeedsUpdate,
-            -> {
-                IjkPlayerPluginUi.ensureInstalled(activity) {
-                    renderer.refreshAboutSectionKeepPosition()
-                }
-            }
         }
     }
 
@@ -2813,10 +2695,10 @@ class SettingsInteractionHandler(
                     val latest = update.versionName
                     val current = BuildConfig.VERSION_NAME
                     state.testUpdateCheckState =
-                        if (ApkUpdater.isRemoteNewer(latest, current)) {
-                            TestUpdateCheckState.UpdateAvailable(update)
-                        } else {
-                            TestUpdateCheckState.Latest(latest)
+                        when {
+                            update.versions.isEmpty() -> TestUpdateCheckState.NoRelease
+                            ApkUpdater.isRemoteNewer(latest, current) -> TestUpdateCheckState.UpdateAvailable(update)
+                            else -> TestUpdateCheckState.Latest(latest)
                         }
                     state.testUpdateCheckedAtMs = System.currentTimeMillis()
                     if (promptIfUpdate && state.testUpdateCheckState is TestUpdateCheckState.UpdateAvailable) {
@@ -2834,7 +2716,7 @@ class SettingsInteractionHandler(
             }
     }
 
-    private fun startTestUpdateDownload(latestVersionHint: String? = null) {
+    private fun startTestUpdateDownload(selectedVersion: String) {
         if (testUpdateJob?.isActive == true) {
             AppToast.show(activity, "正在下载更新…")
             return
@@ -2843,35 +2725,31 @@ class SettingsInteractionHandler(
         testUpdateJob =
             ApkUpdateFlow.startDownloadAndInstall(
                 activity = activity,
-                latestVersionHint = latestVersionHint,
-                apkUrl = latestVersionHint?.let(ApkUpdater::apkUrlFor),
-            ) { latestVersion, isNewer ->
-                if (!isNewer && latestVersionHint == null) state.testUpdateCheckState = TestUpdateCheckState.Latest(latestVersion)
-                state.testUpdateCheckedAtMs = System.currentTimeMillis()
-                renderer.refreshAboutSectionKeepPosition()
-            }
-                ?: return
+                latestVersionHint = selectedVersion,
+                apkUrl = ApkUpdater.apkUrlFor(selectedVersion),
+            )
     }
 
-    private fun showProjectDialog() {
+    private fun showLinkDialog(title: String, url: String, note: String? = null) {
         AppPopup.custom(
             context = activity,
-            title = "项目地址",
+            title = title,
             cancelable = true,
             actions =
                 listOf(
                     PopupAction(role = PopupActionRole.NEGATIVE, text = "关闭"),
                     PopupAction(role = PopupActionRole.NEUTRAL, text = "复制链接") {
-                        copyToClipboard(label = "项目地址", text = SettingsConstants.PROJECT_URL, toastText = "已复制项目地址")
+                        copyToClipboard(label = title, text = url, toastText = "已复制链接")
                     },
-                    PopupAction(role = PopupActionRole.POSITIVE, text = "打开链接") { openUrl(SettingsConstants.PROJECT_URL) },
+                    PopupAction(role = PopupActionRole.POSITIVE, text = "打开链接") { openUrl(url) },
                 ),
             preferredActionRole = PopupActionRole.POSITIVE,
+            onRestoreFocus = renderer::restorePendingFocus,
             content = { dialogContext ->
                 val tv =
-                    android.view.LayoutInflater.from(dialogContext)
-                        .inflate(blbl.cat3399.R.layout.view_popup_message, null, false) as TextView
-                tv.text = SettingsConstants.PROJECT_URL
+                    LayoutInflater.from(dialogContext)
+                        .inflate(R.layout.view_popup_message, null, false) as TextView
+                tv.text = if (note == null) url else "$url\n\n$note"
                 tv
             },
         )

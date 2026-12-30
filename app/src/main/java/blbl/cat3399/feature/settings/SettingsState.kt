@@ -7,6 +7,8 @@ sealed interface TestUpdateCheckState {
 
     data object Checking : TestUpdateCheckState
 
+    data object NoRelease : TestUpdateCheckState
+
     data class Latest(val latestVersion: String) : TestUpdateCheckState
 
     data class UpdateAvailable(val update: ApkUpdater.RemoteUpdate) : TestUpdateCheckState {

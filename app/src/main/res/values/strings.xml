@@ -98,10 +98,10 @@
     <string name="up_stat_likes">获赞</string>
     <string name="up_stat_play">播放</string>
 
-    <string name="disclaimer_title">使用协议</string>
+    <string name="disclaimer_title">NewBiL 使用说明与协议</string>
     <string name="disclaimer_accept">接受并继续</string>
     <string name="disclaimer_exit">退出</string>
-    <string name="disclaimer_message">若要继续使用该应用需接受以下协议：\n\n本应用仅供学习交流使用，禁止用于其他用途。\n\n请在安装后的24小时内将本应用从设备中卸载，并且把APK安装文件删除。</string>
+    <string name="disclaimer_message">NewBiL 由 UTwelve 基于 cat3399 的原项目独立维护，是非官方第三方客户端。内容及服务由相应平台提供，权利归各自权利人所有。\n\n仅供学习交流，禁止商用或用于其他用途。请在安装后 24 小时内卸载应用并删除 APK 文件。\n\n登录状态和设置保存在本机。使用在线功能会访问相应服务，检查更新会连接 GitHub。诊断日志仅供手动导出，反馈前请检查并移除个人信息。</string>
 
     <string name="player_btn_subtitle">字幕</string>
     <string name="player_btn_list_panel">列表</string>

@@ -33,7 +33,7 @@ import blbl.cat3399.core.prefs.AppPrefs
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
-private const val RISK_CONTROL_USER_HINT = "当前账号可能被风控,请尽量联系开发者!"
+private const val RISK_CONTROL_USER_HINT = "当前账号可能受到平台限制，请稍后重试。"
 private const val STARTUP_ENHANCEMENT_FIRST_FRAME_POLL_COUNT = 600
 private const val STARTUP_ENHANCEMENT_FIRST_FRAME_POLL_MS = 50L
 private val riskControlUserHintShown = AtomicBoolean(false)

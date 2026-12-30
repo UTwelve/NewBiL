@@ -106,10 +106,11 @@ enum class SettingId(
     PlayerKernelCheck("player_kernel_check"),
     AppVersion("app_version"),
     ProjectUrl("project_url"),
-    QqGroup("qq_group"),
+    Feedback("feedback"),
+    UsageGuide("usage_guide"),
+    Credits("credits"),
     LogTag("log_tag"),
     ExportLogs("export_logs"),
-    UploadLogs("upload_logs"),
     AutoUpdateCheckEnabled("auto_update_check_enabled"),
     CheckUpdate("check_update"),
 

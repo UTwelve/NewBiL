@@ -22,7 +22,7 @@ import blbl.cat3399.feature.player.danmaku.DanmakuLaneDensity
 import blbl.cat3399.feature.player.danmaku.DanmakuSessionSettings
 import blbl.cat3399.feature.player.engine.BlblPlayerEngine
 import blbl.cat3399.feature.player.engine.ExoPlayerEngine
-import blbl.cat3399.feature.player.engine.IjkPlayerPluginUi
+import blbl.cat3399.feature.player.engine.IjkPlayerPlugin
 import blbl.cat3399.feature.player.engine.PlayerEngineKind
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -565,7 +565,7 @@ private fun PlayerActivity.buildDanmakuSettingsItems(): List<PlayerSettingsAdapt
         settingItem(PlayerSettingKeys.DANMAKU_STROKE_WIDTH, "弹幕文字描边粗细", session.danmaku.strokeWidthPx.toString()),
         settingItem(PlayerSettingKeys.DANMAKU_FONT_WEIGHT, "字体粗细", danmakuFontWeightText(session.danmaku.fontWeight)),
         settingItem(PlayerSettingKeys.DANMAKU_LANE_DENSITY, "轨道密度", danmakuLaneDensityText(session.danmaku.laneDensity)),
-        settingItem(PlayerSettingKeys.DANMAKU_FOLLOW_BILI_SHIELD, "跟随B站弹幕屏蔽", session.danmaku.followBiliShield.switchText()),
+        settingItem(PlayerSettingKeys.DANMAKU_FOLLOW_BILI_SHIELD, "同步账号弹幕屏蔽设置", session.danmaku.followBiliShield.switchText()),
         settingItem(PlayerSettingKeys.DANMAKU_SHOW_HIGH_LIKE_ICON, "显示高赞弹幕图标", session.danmaku.showHighLikeIcon.switchText()),
         settingItem(PlayerSettingKeys.DANMAKU_AI_SHIELD_ENABLED, "智能云屏蔽", session.danmaku.aiShieldEnabled.switchText()),
         settingItem(PlayerSettingKeys.DANMAKU_AI_SHIELD_LEVEL, "智能云屏蔽等级", aiLevelText(session.danmaku.aiShieldLevel)),
@@ -622,13 +622,11 @@ internal fun PlayerActivity.showPlayerEngineDialog() {
     ) { which, _ ->
         val picked = if (which == 1) PlayerEngineKind.IjkPlayer else PlayerEngineKind.ExoPlayer
         if (picked == currentKind) return@showSettingsSingleChoiceDialog
-        if (picked == PlayerEngineKind.IjkPlayer) {
-            IjkPlayerPluginUi.ensureInstalled(this) {
-                applyPlayerEngineSetting(picked)
-            }
-        } else {
-            applyPlayerEngineSetting(picked)
+        if (picked == PlayerEngineKind.IjkPlayer && !IjkPlayerPlugin.isInstalled(this)) {
+            AppToast.showLong(this, "当前设备无法使用 IjkPlayer，请继续使用 ExoPlayer")
+            return@showSettingsSingleChoiceDialog
         }
+        applyPlayerEngineSetting(picked)
     }
 }
 

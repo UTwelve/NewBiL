@@ -3,7 +3,9 @@ package blbl.cat3399.feature.login
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.View
 import androidx.lifecycle.lifecycleScope
+import blbl.cat3399.BuildConfig
 import blbl.cat3399.R
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.net.BiliClient
@@ -19,6 +21,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.MultiFormatWriter
 import com.google.zxing.common.BitMatrix
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -62,6 +65,7 @@ class QrLoginActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityQrLoginBinding.inflate(layoutInflater.cloneInUserScale(this))
         setContentView(binding.root)
+        binding.tvDebug.visibility = if (BuildConfig.DEBUG) View.VISIBLE else View.GONE
         Immersive.apply(this, BiliClient.prefs.fullscreenEnabled)
 
         binding.btnRefresh.setOnClickListener { startFlow() }
@@ -142,17 +146,18 @@ class QrLoginActivity : BaseActivity() {
                 val data = gen.optJSONObject("data") ?: JSONObject()
                 val url = data.optString("url", "")
                 val authCode = data.optString("auth_code", "").trim()
-                AppLog.i("QrLogin", "tv generate ok auth=${authCode.take(6)}")
                 val qrSizePx = targetQrSizePx()
-                binding.tvDebug.text = "auth=${authCode.take(6)} size=$qrSizePx"
+                if (BuildConfig.DEBUG) binding.tvDebug.text = "QR: ${qrSizePx}px"
                 val bmp = withContext(Dispatchers.Default) { makeQr(url, qrSizePx) }
                 binding.ivQr.setImageBitmap(bmp)
-                binding.tvStatus.text = "请使用哔哩哔哩 App 扫码并确认登录"
+                binding.tvStatus.text = "请使用官方手机 App 扫码并确认登录"
                 pollJob = poll(authCode)
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
-                AppLog.e("QrLogin", "generate failed", t)
-                binding.tvStatus.text = "获取二维码失败：${t.message?.takeIf { it.isNotBlank() } ?: "未知错误"}"
-                binding.tvDebug.text = "gen err=${t.javaClass.simpleName}"
+                AppLog.e("QrLogin", "generate failed: ${t.javaClass.simpleName}")
+                binding.tvStatus.text = "无法获取二维码，请检查网络后刷新"
+                if (BuildConfig.DEBUG) binding.tvDebug.text = "gen err=${t.javaClass.simpleName}"
             }
         }
     }
@@ -184,25 +189,19 @@ class QrLoginActivity : BaseActivity() {
                     val json = withContext(Dispatchers.Default) { JSONObject(raw) }
                     val data = json.optJSONObject("data") ?: JSONObject()
                     val code = json.optInt("code", -1)
-                    val msg = json.optString("message", json.optString("msg", ""))
-                    if (code != lastCode) {
-                        binding.tvDebug.text = "code=$code ${msg.trim()}"
+                    if (BuildConfig.DEBUG && code != lastCode) {
+                        binding.tvDebug.text = "code=$code"
                         lastCode = code
                     }
                     when (code) {
-                        86101 -> binding.tvStatus.text = "等待扫码…"
+                        86101, 86039 -> binding.tvStatus.text = "请使用官方手机 App 扫码并确认登录"
                         86090 -> binding.tvStatus.text = "已扫码，请在手机端确认"
-                        86039 -> binding.tvStatus.text = "等待扫码…"
                         86038 -> {
                             binding.tvStatus.text = "二维码已失效，请刷新"
                             return@launch
                         }
 
                         0 -> {
-                            val tokenInfo = data.optJSONObject("token_info") ?: data
-                            val accessToken = tokenInfo.optString("access_token", "").trim()
-                            val refreshToken = tokenInfo.optString("refresh_token", "").trim()
-                            AppLog.i("QrLogin", "tv login ok access=${accessToken.take(6)} refresh=${refreshToken.take(6)}")
                             BiliAppAuthSession
                                 .fromTvLoginData(
                                     data = data,
@@ -212,10 +211,6 @@ class QrLoginActivity : BaseActivity() {
                                     localId = tvLoginLocalId,
                                 )?.let { session ->
                                     BiliClient.prefs.appAuthSession = session
-                                    AppLog.i(
-                                        "QrLogin",
-                                        "app auth saved mid=${session.mid ?: 0L} expiresAt=${session.expiresAtMs ?: 0L}",
-                                    )
                                 } ?: AppLog.w("QrLogin", "tv login response missing app access token")
                             // PiliPlus-style login does not rely on web cookie refresh_token.
                             BiliClient.prefs.webRefreshToken = null
@@ -249,20 +244,21 @@ class QrLoginActivity : BaseActivity() {
                                 appPrefs = BiliClient.prefs,
                                 cookies = BiliClient.cookies,
                             )
-                            binding.tvStatus.text = "登录成功，Cookie 已写入，正在返回"
-                            AppLog.i("QrLogin", "login success sess=${BiliClient.cookies.hasSessData()}")
-                            binding.tvDebug.text = "login ok sess=${BiliClient.cookies.hasSessData()}"
+                            binding.tvStatus.text = "登录成功，正在返回…"
+                            AppLog.i("QrLogin", "login success")
                             delay(800)
                             finish()
                             return@launch
                         }
 
-                        else -> binding.tvStatus.text = "状态：$code $msg"
+                        else -> binding.tvStatus.text = "未能确认登录，请刷新二维码后重试"
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (t: Throwable) {
-                    AppLog.w("QrLogin", "poll failed", t)
-                    binding.tvStatus.text = "轮询失败：${t.message?.takeIf { it.isNotBlank() } ?: "未知错误"}"
-                    binding.tvDebug.text = "poll err=${t.javaClass.simpleName}"
+                    AppLog.w("QrLogin", "poll failed: ${t.javaClass.simpleName}")
+                    binding.tvStatus.text = "暂时无法确认登录，正在重试…"
+                    if (BuildConfig.DEBUG) binding.tvDebug.text = "poll err=${t.javaClass.simpleName}"
                 }
                 delay(2000)
             }

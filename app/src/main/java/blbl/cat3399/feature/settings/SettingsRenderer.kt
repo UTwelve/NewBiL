@@ -6,6 +6,7 @@ import android.view.View
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import blbl.cat3399.BuildConfig
+import blbl.cat3399.R
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.net.BiliClient
 import blbl.cat3399.core.ui.FocusTreeUtils
@@ -486,7 +487,7 @@ class SettingsRenderer(
                     SettingEntry(SettingId.DanmakuArea, "弹幕占屏比", SettingsText.areaText(prefs.danmakuArea), null),
                     SettingEntry(SettingId.DanmakuLaneDensity, "轨道密度", SettingsText.danmakuLaneDensityText(prefs.danmakuLaneDensity), null),
                     SettingEntry(SettingId.DanmakuSpeed, "弹幕速度", prefs.danmakuSpeed.toString(), null),
-                    SettingEntry(SettingId.DanmakuFollowBiliShield, "跟随B站弹幕屏蔽", if (prefs.danmakuFollowBiliShield) "开" else "关", null),
+                    SettingEntry(SettingId.DanmakuFollowBiliShield, "同步账号弹幕屏蔽设置", if (prefs.danmakuFollowBiliShield) "开" else "关", null),
                     SettingEntry(SettingId.DanmakuShowHighLikeIcon, "显示高赞弹幕图标", if (prefs.danmakuShowHighLikeIcon) "开" else "关", null),
                     SettingEntry(SettingId.DanmakuAiShieldEnabled, "智能云屏蔽", if (prefs.danmakuAiShieldEnabled) "开" else "关", null),
                     SettingEntry(SettingId.DanmakuAiShieldLevel, "智能云屏蔽等级", SettingsText.aiLevelText(prefs.danmakuAiShieldLevel), null),
@@ -499,20 +500,26 @@ class SettingsRenderer(
 
             "关于应用" ->
                 listOf(
-                    SettingEntry(SettingId.AppVersion, "版本", BuildConfig.VERSION_NAME, null),
-                    SettingEntry(SettingId.ProjectUrl, "项目地址", SettingsConstants.PROJECT_URL, null),
-                    SettingEntry(SettingId.QqGroup, "QQ交流群", SettingsConstants.QQ_GROUP, null),
-                    SettingEntry(SettingId.LogTag, "日志标签", AppLog.PREFIX, "用于 Logcat 过滤"),
-                    SettingEntry(SettingId.ExportLogs, "导出日志", "保存文件", null),
-                    SettingEntry(SettingId.UploadLogs, "上传日志", "点击上传", "打包并上传日志zip到开发者（含设备/版本/非登录配置元数据）"),
-                    playerKernelEntry(),
+                    SettingEntry(
+                        SettingId.AppVersion,
+                        activity.getString(R.string.app_name),
+                        "v${BuildConfig.VERSION_NAME.removePrefix("v")}",
+                        "面向大屏的第三方 Android 视频客户端，由 UTwelve 独立维护。",
+                    ),
+                    SettingEntry(SettingId.ProjectUrl, "项目主页", "UTwelve/NewBiL", "在 GitHub 查看项目和发布记录"),
+                    SettingEntry(SettingId.Feedback, "问题反馈", "GitHub Issues", "提交问题或功能建议，请勿公开个人信息"),
+                    aboutUpdateEntry(),
                     SettingEntry(
                         SettingId.AutoUpdateCheckEnabled,
                         "自动检查更新",
                         if (prefs.autoUpdateCheckEnabled) "开" else "关",
-                        "启动时后台检查，有新版本才提示",
+                        "启动或进入「关于应用」时检查 GitHub 上的新版本",
                     ),
-                    aboutUpdateEntry(),
+                    playerKernelEntry(),
+                    SettingEntry(SettingId.ExportLogs, "导出诊断日志", "保存文件", "分享前请检查内容，勿公开完整日志或个人信息"),
+                    SettingEntry(SettingId.LogTag, "日志标签", AppLog.PREFIX, "用于 Logcat 过滤"),
+                    SettingEntry(SettingId.UsageGuide, "使用说明", "查看", null),
+                    SettingEntry(SettingId.Credits, "项目致谢", "查看", null),
                 )
 
             "设备信息" ->
@@ -532,16 +539,10 @@ class SettingsRenderer(
     private fun playerKernelEntry(): SettingEntry {
         return when (IjkPlayerPlugin.status(activity)) {
             IjkPlayerPlugin.InstallStatus.Unsupported ->
-                SettingEntry(SettingId.PlayerKernelCheck, "播放器内核检测", "不支持", null)
-
-            IjkPlayerPlugin.InstallStatus.NotInstalled ->
-                SettingEntry(SettingId.PlayerKernelCheck, "播放器内核检测", "未安装", null)
-
-            IjkPlayerPlugin.InstallStatus.NeedsUpdate ->
-                SettingEntry(SettingId.PlayerKernelCheck, "播放器内核检测", "需要更新", null)
+                SettingEntry(SettingId.PlayerKernelCheck, "播放器内核", "ExoPlayer", "当前设备不支持 IjkPlayer")
 
             IjkPlayerPlugin.InstallStatus.Installed ->
-                SettingEntry(SettingId.PlayerKernelCheck, "播放器内核检测", "已就绪", null)
+                SettingEntry(SettingId.PlayerKernelCheck, "播放器内核", "ExoPlayer / IjkPlayer", "内核已内置，可在「播放设置」中切换")
         }
     }
 
@@ -578,6 +579,8 @@ class SettingsRenderer(
         return when (val checkState = state.testUpdateCheckState) {
             TestUpdateCheckState.Idle -> SettingEntry(SettingId.CheckUpdate, title, "点击检查", defaultDesc)
             TestUpdateCheckState.Checking -> SettingEntry(SettingId.CheckUpdate, title, "检查中…", "正在获取更新日志…")
+            TestUpdateCheckState.NoRelease ->
+                SettingEntry(SettingId.CheckUpdate, title, "暂无适用版本", "当前渠道尚无可下载的 NewBiL 版本")
 
             is TestUpdateCheckState.Latest ->
                 SettingEntry(

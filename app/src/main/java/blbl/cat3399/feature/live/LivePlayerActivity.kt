@@ -75,7 +75,6 @@ import blbl.cat3399.feature.player.danmaku.DanmakuLaneDensity
 import blbl.cat3399.feature.player.engine.BlblPlayerEngine
 import blbl.cat3399.feature.player.engine.ExoPlayerEngine
 import blbl.cat3399.feature.player.engine.IjkPlayerPlugin
-import blbl.cat3399.feature.player.engine.IjkPlayerPluginUi
 import blbl.cat3399.feature.player.engine.IjkPlayerEngine
 import blbl.cat3399.feature.player.engine.LiveHlsDebugInfo
 import blbl.cat3399.feature.player.engine.PlayerEngineKind
@@ -288,17 +287,7 @@ class LivePlayerActivity : BaseActivity() {
         val desiredEngineKind = session.engineKind
         val engineKind =
             if (desiredEngineKind == PlayerEngineKind.IjkPlayer && !IjkPlayerPlugin.isInstalled(this)) {
-                val status = IjkPlayerPlugin.status(this)
-                val text =
-                    if (status == IjkPlayerPlugin.InstallStatus.NeedsUpdate) {
-                        "IjkPlayer 插件需要更新，已临时使用 ExoPlayer"
-                    } else {
-                        "IjkPlayer 插件未安装，已临时使用 ExoPlayer"
-                    }
-                AppToast.showLong(this, text)
-                IjkPlayerPluginUi.ensureInstalled(this) {
-                    if (!isFinishing && !isDestroyed) recreate()
-                }
+                AppToast.showLong(this, "当前设备无法使用 IjkPlayer，已临时切换至 ExoPlayer")
                 PlayerEngineKind.ExoPlayer
             } else {
                 desiredEngineKind
@@ -1169,26 +1158,20 @@ class LivePlayerActivity : BaseActivity() {
         ) { which, _ ->
             val picked = if (which == 1) PlayerEngineKind.IjkPlayer else PlayerEngineKind.ExoPlayer
             if (picked == currentKind) return@singleChoice
-            fun doSwitch() {
-                val sessionJson = session.copy(engineKind = picked).toEngineSwitchJsonString()
-                val restart =
-                    Intent(this, LivePlayerActivity::class.java).apply {
-                        putExtra(EXTRA_ROOM_ID, roomId)
-                        putExtra(EXTRA_TITLE, roomTitle)
-                        putExtra(EXTRA_UNAME, roomUname)
-                        putExtra(EXTRA_ENGINE_SWITCH_SESSION_JSON, sessionJson)
-                    }
-                startActivity(restart)
-                finish()
+            if (picked == PlayerEngineKind.IjkPlayer && !IjkPlayerPlugin.isInstalled(this)) {
+                AppToast.showLong(this, "当前设备无法使用 IjkPlayer，请继续使用 ExoPlayer")
+                return@singleChoice
             }
-
-            if (picked == PlayerEngineKind.IjkPlayer) {
-                IjkPlayerPluginUi.ensureInstalled(this) {
-                    doSwitch()
+            val sessionJson = session.copy(engineKind = picked).toEngineSwitchJsonString()
+            val restart =
+                Intent(this, LivePlayerActivity::class.java).apply {
+                    putExtra(EXTRA_ROOM_ID, roomId)
+                    putExtra(EXTRA_TITLE, roomTitle)
+                    putExtra(EXTRA_UNAME, roomUname)
+                    putExtra(EXTRA_ENGINE_SWITCH_SESSION_JSON, sessionJson)
                 }
-            } else {
-                doSwitch()
-            }
+            startActivity(restart)
+            finish()
         }
     }
 

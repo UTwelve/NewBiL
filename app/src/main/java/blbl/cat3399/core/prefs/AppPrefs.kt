@@ -1162,6 +1162,8 @@ class AppPrefs(context: Context) {
         private val DIAGNOSTIC_EXCLUDED_KEYS: Set<String> =
             CREDENTIAL_KEYS +
                 setOf(
+                    KEY_DEVICE_UUID,
+                    KEY_DEVICE_BUVID,
                     KEY_BUVID_ACTIVATED_MID,
                     KEY_SEARCH_HISTORY,
                 )
