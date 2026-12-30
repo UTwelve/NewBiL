@@ -1,6 +1,6 @@
-# blbl-android
+# BL
 
-一个第三方哔哩哔哩安卓 App，支持触摸、遥控，以及安卓5，适用于平板、TV、车机等设备。
+BL 是一款第三方 Android 客户端，支持触摸和遥控操作，兼容 Android 5.0 及以上版本，适用于平板、TV、车机等设备。
 
 
 ## 界面预览
@@ -85,18 +85,18 @@
 
 ## 感谢
 
-- https://github.com/SocialSisterYi/bilibili-API-collect B站API收集整理
+- https://github.com/SocialSisterYi/bilibili-API-collect BL API 收集整理
 - https://github.com/xiaye13579/BBLL 优秀的页面设计和操作逻辑，本项目绝大部分页面和操作逻辑都是抄袭BBLL🥰
 - https://github.com/bggRGjQaUbCoE/PiliPlus 部分关键功能参考了Piliplus的逻辑
 - https://github.com/debugly/ijkplayer 感谢debugly大佬移植的ijkplayer
-- 开源第三方B站客户端
+- 开源第三方 BL 客户端
 - 群友们的详细测试与反馈
 
 ## 免责声明
 
-> 不得利用本项目进行任何非法活动。 不得干扰B站的正常运营。 不得传播恶意软件或病毒。 此外，为降低法律风险
+> 不得利用本项目进行任何非法活动。 不得干扰 BL 平台的正常运营。 不得传播恶意软件或病毒。 此外，为降低法律风险
 
-1. 🚫禁止在官方平台（b站）及官方账号区域（如b站微博评论区）宣传本项目
+1. 🚫禁止在 BL 官方平台及官方账号区域（如 BL 官方微博评论区）宣传本项目
 2. 🚫禁止在微信公众号平台宣传本项目
 3. 🚫禁止利用本项目牟利，本项目无任何盈利行为，第三方盈利与本项目无关
 
