@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit
 
 internal object BgmSource {
     private const val OFFICIAL = "https://api.bgm.tv/calendar"
+    private const val CONTENTS = "https://api.github.com/repos/UTwelve/NewBiL/contents/calendar.json?ref=bgm-data"
     private const val BACKUP = "https://raw.githubusercontent.com/UTwelve/NewBiL/bgm-data/calendar.json"
     private const val SEED = "bgm/calendar.json"
     private const val TTL = 3L * 60 * 60 * 1000
@@ -35,6 +36,7 @@ internal object BgmSource {
     private suspend fun get(url: String): ByteArray {
         val request = Request.Builder().url(url)
             .header("User-Agent", "UTwelve/NewBiL/${BuildConfig.VERSION_NAME} (Android; https://github.com/UTwelve/NewBiL)")
+            .apply { if (url == CONTENTS) header("Accept", "application/vnd.github.raw+json") }
             .build()
         return client.newCall(request).await().use { response ->
             if (!response.isSuccessful) throw IOException("Bangumi HTTP ${response.code}")
@@ -104,7 +106,7 @@ internal object BgmSource {
         previous: Schedule?,
         fetch: suspend (String) -> String,
     ): Pair<Schedule, String> {
-        val urls = listOfNotNull(OFFICIAL, BACKUP, ApkUpdater.mirrorPrefix(mirror)?.plus(BACKUP))
+        val urls = listOfNotNull(OFFICIAL, CONTENTS, BACKUP, ApkUpdater.mirrorPrefix(mirror)?.plus(BACKUP))
         for (url in urls) {
             currentCoroutineContext().ensureActive()
             try {

@@ -36,6 +36,7 @@ class BgmCalendarTest {
             backup
         }
         assertEquals(2, calls.size)
+        assertEquals("https://api.github.com/repos/UTwelve/NewBiL/contents/calendar.json?ref=bgm-data", calls.last())
         assertEquals(BgmSource.Origin.BACKUP, fallback.origin)
         assertTrue(fallback.isFresh())
         calls.clear()
@@ -55,11 +56,13 @@ class BgmCalendarTest {
             when (calls.size) {
                 1 -> "<html>error</html>"
                 2 -> """{"updated":1,"days":[]}"""
+                3 -> throw IOException("raw timeout")
                 else -> backup
             }
         }
-        assertEquals(3, calls.size)
-        assertTrue(calls[2].startsWith("https://mirror.example/https://raw.githubusercontent.com/UTwelve/"))
+        assertEquals(4, calls.size)
+        assertEquals("https://raw.githubusercontent.com/UTwelve/NewBiL/bgm-data/calendar.json", calls[2])
+        assertEquals("https://mirror.example/" + calls[2], calls[3])
         val newer = fallback.copy(updated = fallback.updated + 1)
         val failed = runCatching { BgmSource.fetchWeek("", newer) { backup } }
         assertTrue(failed.exceptionOrNull() is IOException)
@@ -71,6 +74,18 @@ class BgmCalendarTest {
         val result = runCatching { BgmSource.fetchWeek("", null) { calls++; throw CancellationException() } }
         assertTrue(result.exceptionOrNull() is CancellationException)
         assertEquals(1, calls)
+    }
+
+    @Test fun rawWorksAfterBothApisTimeOutAndCompleteOutageKeepsLocalData() = runBlocking {
+        val seed = BgmSource.parseWeek(backup, BgmSource.Origin.BUNDLED, 0)
+        val (raw, _) = BgmSource.fetchWeek("", seed) { url ->
+            if (!url.startsWith("https://raw.githubusercontent.com/")) throw IOException("offline")
+            backup
+        }
+        assertEquals(seed.entries, raw.entries)
+        val failed = runCatching { BgmSource.fetchWeek("", seed) { throw IOException("offline") } }
+        assertTrue(failed.exceptionOrNull() is IOException)
+        assertEquals(seed, BgmSource.initial(null, seed))
     }
 
     @Test
