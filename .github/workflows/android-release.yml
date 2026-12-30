@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "版本号，例如 0.1.34"
+        description: "版本号，例如 0.1.35"
         required: true
-        default: "0.1.34"
+        default: "0.1.35"
       mode:
         description: "verify 只验证；artifact 保存构建产物；publish 正式发布"
         type: choice
@@ -76,6 +76,12 @@ jobs:
           unzip -Z1 "$apk" > "$RUNNER_TEMP/newbil-files.txt"
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do
             grep -Fx "lib/$abi/libijkplayer.so" "$RUNNER_TEMP/newbil-files.txt"
+            unzip -p "$apk" "lib/$abi/libijkplayer.so" > "$RUNNER_TEMP/newbil-$abi.so"
+            strings "$RUNNER_TEMP/newbil-$abi.so" > "$RUNNER_TEMP/newbil-$abi.txt"
+            for feature in decoder=ac3 decoder=eac3 decoder=aac demuxer=dash; do
+              grep -qF -- "--enable-$feature" "$RUNNER_TEMP/newbil-$abi.txt"
+            done
+            sha256sum "$RUNNER_TEMP/newbil-$abi.so"
           done
           sha256sum "$apk"
       - name: Archive release mapping

@@ -292,6 +292,7 @@ internal fun PlayerActivity.updatePersistentBottomProgressBarVisibility() {
     val showControls = osdMode != PlayerActivity.OsdMode.Hidden || isOverlayPanelVisible()
     val persistentV = if (enabled && !showControls && !transientSeekOsdVisible) View.VISIBLE else View.GONE
     if (binding.progressPersistentBottom.visibility != persistentV) binding.progressPersistentBottom.visibility = persistentV
+    syncPersistentHighEnergyCurve()
 
     val seekOsdV = if (!showControls && transientSeekOsdVisible) View.VISIBLE else View.GONE
     if (binding.seekOsdContainer.visibility != seekOsdV) binding.seekOsdContainer.visibility = seekOsdV

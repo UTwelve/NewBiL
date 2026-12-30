@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.TypedValue
 import android.view.View
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.C
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
 import androidx.recyclerview.widget.RecyclerView
@@ -21,6 +22,7 @@ import blbl.cat3399.feature.player.danmaku.DanmakuFontWeight
 import blbl.cat3399.feature.player.danmaku.DanmakuLaneDensity
 import blbl.cat3399.feature.player.danmaku.DanmakuSessionSettings
 import blbl.cat3399.feature.player.engine.BlblPlayerEngine
+import blbl.cat3399.feature.player.engine.DashMpdGenerator
 import blbl.cat3399.feature.player.engine.ExoPlayerEngine
 import blbl.cat3399.feature.player.engine.IjkPlayerPlugin
 import blbl.cat3399.feature.player.engine.PlayerEngineKind
@@ -182,7 +184,35 @@ internal fun PlayerActivity.resolvedSubtitleLangCode(): String {
         .ifBlank { "auto" }
 }
 
+internal class LegacyQualityFallback(val qn: Int, private val codecSupport: Map<Int, Boolean>) {
+    // A missing representation (e.g. no SegmentBase) says nothing about decoder support.
+    val unsupported: Boolean get() = codecSupport.isNotEmpty() && true !in codecSupport.values
+
+    fun accepts(quality: Int, codecid: Int): Boolean =
+        quality == qn && (codecSupport.isEmpty() || codecSupport[codecid] == true)
+}
+
+private fun ExoPlayerEngine.legacyQualityFallback(qn: Int): LegacyQualityFallback {
+    val support = mutableMapOf<Int, Boolean>()
+    for (group in exoPlayer.currentTracks.groups) {
+        if (group.type != C.TRACK_TYPE_VIDEO) continue
+        for (index in 0 until group.length) {
+            val (quality, codec) = DashMpdGenerator.parseVideoRepresentationId(group.getTrackFormat(index).id) ?: continue
+            if (quality == qn) support[codec] = support[codec] == true || group.isTrackSupported(index)
+        }
+    }
+    return LegacyQualityFallback(qn, support)
+}
+
 internal fun PlayerActivity.applyResolutionSetting(qn: Int) {
+    val engine = player
+    val fallback = (engine as? ExoPlayerEngine)?.takeIf { it.isSeamlessQualitySource }?.legacyQualityFallback(qn)
+    if (fallback != null && (fallback.unsupported || qn !in lastAvailableQns)) {
+        pendingResolutionSuccessHintQn = null
+        AppLog.w("QualitySwitch", "skip qn=$qn unsupported=${fallback.unsupported} sourceQns=$lastAvailableQns")
+        AppToast.show(this, if (fallback.unsupported) "当前内核不支持该画质，请尝试其他编码或内核" else "当前片源未提供该画质")
+        return
+    }
     session =
         if (shouldPersistPlayerSettingsToGlobal() && currentVideoIsPortrait != null) {
             session.copy(preferredQn = qn, targetQn = 0)
@@ -194,7 +224,6 @@ internal fun PlayerActivity.applyResolutionSetting(qn: Int) {
     if (shouldPersistPlayerSettingsToGlobal()) {
         persistResolutionPreference(BiliClient.prefs, qn)
     }
-    val engine = player
     pendingResolutionSuccessHintQn = qn.takeIf { it != session.actualQn }
     AppLog.i(
         "QualitySwitch",
@@ -209,14 +238,17 @@ internal fun PlayerActivity.applyResolutionSetting(qn: Int) {
         refreshSettingsPanel()
         return
     }
-    if (engine?.isSeamlessQualitySource == true) {
-        pendingResolutionSuccessHintQn = null
-        AppLog.w("QualitySwitch", "selection failed qn=$qn; keep current seamless track")
-        showSeekHint("切换失败", hold = false)
-        refreshSettingsPanel()
-        return
+    pendingResolutionSuccessHintQn = null
+    if (fallback != null) {
+        AppLog.w("QualitySwitch", "seamless selection rejected qn=$qn; retry with legacy source")
+        showSeekHint("无法无缝切换，正在重新加载…", hold = false)
     }
-    reloadStream(keepPosition = true, reason = "quality_select_rejected_qn_$qn")
+    reloadStream(
+        keepPosition = true,
+        resetConstraints = fallback == null,
+        reason = "quality_select_rejected_qn_$qn",
+        legacyQuality = fallback,
+    )
     refreshSettingsPanel()
 }
 
@@ -729,20 +761,15 @@ internal fun PlayerActivity.refreshSettingsPanel() {
 }
 
 internal fun PlayerActivity.showResolutionDialog() {
-    // Follow docs: qn list for resolution/framerate.
-    // Keep the full list so user can force-pick even if the server later falls back.
     val docQns = PlaybackSettingChoices.resolutionQns
     val available = lastAvailableQns.toSet()
     val currentQn = selectedResolutionQn()
     val currentIndex = docQns.indexOfFirst { it == currentQn }.takeIf { it >= 0 } ?: 0
     showSettingsChoiceDialog(
-        title = "画质",
+        title = "画质（播放需设备支持解码）",
         options = docQns,
         checkedIndex = currentIndex,
-        label = { qn ->
-            val text = qnLabel(qn)
-            if (available.contains(qn)) "${text}（可用）" else text
-        },
+        label = { qn -> resolutionChoiceLabel(qn, available) },
     ) { qn -> applyResolutionSetting(qn) }
 }
 
@@ -753,13 +780,10 @@ internal fun PlayerActivity.showAudioDialog() {
     val currentIndex = docIds.indexOfFirst { it == currentId }.takeIf { it >= 0 } ?: 0
 
     showSettingsChoiceDialog(
-        title = "音质",
+        title = "音质（需设备和音响支持）",
         options = docIds,
         checkedIndex = currentIndex,
-        label = { id ->
-            val text = audioLabel(id)
-            if (available.contains(id)) "${text}（可用）" else text
-        },
+        label = { id -> audioChoiceLabel(id, available) },
     ) { id -> applyAudioTrackSetting(id) }
 }
 

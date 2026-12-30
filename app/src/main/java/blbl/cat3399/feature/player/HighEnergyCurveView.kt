@@ -26,7 +26,7 @@ class HighEnergyCurveView @JvmOverloads constructor(
     private var progressFraction: Float = 0f
 
     private val density = context.resources.displayMetrics.density
-    private val horizontalInsetPx = density * 6f
+    private val horizontalInsetPx get() = paddingLeft.toFloat()
     private val topPaddingPx = density * 2f
 
     private val fillPath = Path()
@@ -68,6 +68,7 @@ class HighEnergyCurveView @JvmOverloads constructor(
     }
 
     fun setValues(newValues: FloatArray?) {
+        if (values === newValues) return
         values = newValues
         rebuildPaths()
         invalidate()

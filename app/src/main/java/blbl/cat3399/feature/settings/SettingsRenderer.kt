@@ -3,6 +3,7 @@ package blbl.cat3399.feature.settings
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import blbl.cat3399.BuildConfig
@@ -13,7 +14,12 @@ import blbl.cat3399.core.ui.FocusTreeUtils
 import blbl.cat3399.core.ui.requestFocusAdapterPositionReliable
 import blbl.cat3399.databinding.ActivitySettingsBinding
 import blbl.cat3399.feature.player.AudioBalanceLevel
+import blbl.cat3399.feature.player.AudioOutputMode
 import blbl.cat3399.feature.player.engine.IjkPlayerPlugin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsRenderer(
     private val activity: SettingsActivity,
@@ -25,7 +31,8 @@ class SettingsRenderer(
     private val onSectionShown: (String) -> Unit,
 ) {
     private var focusListener: android.view.ViewTreeObserver.OnGlobalFocusChangeListener? = null
-    private val deviceCodecSupportValue: String by lazy { SettingsText.hardDecoderSupportText() }
+    private val deviceDecoders by lazy { queryDeviceDecoders() }
+    private var deviceInfoJob: Job? = null
 
     fun installFocusListener() {
         if (focusListener != null) return
@@ -101,6 +108,7 @@ class SettingsRenderer(
         val entries = buildEntriesForSection(sectionName)
         rightAdapter.submit(entries)
         onSectionShown(sectionName.orEmpty())
+        if (sectionName == "设备信息") refreshDeviceInfo()
 
         state.pendingRestoreRightId = focusId
         val token = ++state.sectionRenderToken
@@ -230,6 +238,7 @@ class SettingsRenderer(
                     SettingEntry(SettingId.ApiSource, "接口类别", SettingsText.apiSourceText(prefs.apiSource), null),
                     SettingEntry(SettingId.UserAgent, "User-Agent", prefs.userAgent.take(60), null),
                     SettingEntry(SettingId.Ipv4OnlyEnabled, "仅使用 IPv4", if (prefs.ipv4OnlyEnabled) "开" else "关", null),
+                    SettingEntry(SettingId.NetworkDiagnostics, "网络诊断", "开始检查", "仅访问平台、直播、空降助手、Bangumi 和 GitHub 的公开接口，不携带登录信息，可取消"),
                     SettingEntry(SettingId.GaiaVgate, "风控验证", gaiaVgateStatusText(), "播放被拦截后可在此手动完成人机验证"),
                     SettingEntry(SettingId.ClearCache, "清理缓存", cacheSizeText(), null),
                     SettingEntry(SettingId.ConfigTransfer, "导入/导出配置", "打开", null),
@@ -432,7 +441,7 @@ class SettingsRenderer(
                         SettingId.PlayerHighEnergyProgressEnabled,
                         "高能进度条",
                         if (prefs.playerHighEnergyProgressEnabled) "开" else "关",
-                        "在播放进度条上方显示弹幕热度曲线",
+                        "在播放控制栏和底部常驻进度条上方显示弹幕热度曲线",
                     ),
                     SettingEntry(
                         SettingId.PlayerPersistentClockEnabled,
@@ -459,6 +468,12 @@ class SettingsRenderer(
                     SettingEntry(SettingId.PlayerRenderView, "渲染视图", SettingsText.renderViewText(prefs.playerRenderViewType), null),
                     SettingEntry(SettingId.PlayerEngineKind, "播放器内核", SettingsText.playerEngineText(prefs.playerEngineKind), null),
                     SettingEntry(
+                        SettingId.PlayerAudioOutputMode,
+                        "系统音频输出",
+                        AudioOutputMode.fromPrefValue(prefs.playerAudioOutputMode).label,
+                        "ExoPlayer 按设备能力直通，不支持时尝试解码。自动模式优先音量均衡；IjkPlayer 仅解码。",
+                    ),
+                    SettingEntry(
                         SettingId.PlayerCustomShortcuts,
                         "自定义播放快捷键",
                         prefs.playerCustomShortcuts.let { if (it.isEmpty()) "未设置" else "已设置 ${it.size} 个" },
@@ -470,14 +485,17 @@ class SettingsRenderer(
                         AudioBalanceLevel.fromPrefValue(prefs.playerAudioBalanceLevel).label,
                         null,
                     ),
-                    SettingEntry(SettingId.PlayerCdnPreference, "CDN线路", SettingsText.cdnText(prefs.playerCdnPreference), null),
+                    SettingEntry(SettingId.PlayerCdnPreference, "CDN 手动偏好", SettingsText.cdnText(prefs.playerCdnPreference), "手动选择将关闭自动择优"),
+                    SettingEntry(SettingId.PlayerCdnAutoEnabled, "CDN 自动择优", if (prefs.playerCdnAutoEnabled) "开" else "关",
+                        "优先采用本次运行近 30 分钟的测速推荐，否则使用手动偏好。Exo 点播持续低速时可尝试一次备线"),
+                    SettingEntry(SettingId.PlayerCdnSpeedTest, "CDN 线路测速", "开始测速", "用最近点播或热门视频依次测试，最多读取 4 MiB 视频数据，可取消"),
                     SettingEntry(
                         SettingId.LiveHighBitrateEnabled,
                         "提高直播码率",
                         if (prefs.liveHighBitrateEnabled) "开" else "关",
                         "如果直播遇到问题,请关闭此功能",
                     ),
-                    SettingEntry(SettingId.PlayerDebugEnabled, "显示视频调试信息", if (prefs.playerDebugEnabled) "开" else "关", null),
+                    SettingEntry(SettingId.PlayerDebugEnabled, "显示视频调试信息", if (prefs.playerDebugEnabled) "开" else "关", "显示亮度与 RGB 直方图、色彩和音轨信息；采样值不代表屏幕实测亮度"),
                     SettingEntry(
                         SettingId.AppDebugOverlayEnabled,
                         "调试模式",
@@ -538,8 +556,8 @@ class SettingsRenderer(
                     SettingEntry(
                         SettingId.UpdateMirror,
                         "GitHub 更新镜像",
-                        prefs.updateMirror.ifEmpty { "仅直连" },
-                        "直连失败后才使用。填入可信的 HTTPS 前缀（如 https://mirror.example/），后接完整 GitHub 地址；留空关闭。镜像可看到 IP 和下载版本。",
+                        if (prefs.autoUpdateMirror) "自动择优" else prefs.updateMirror.ifEmpty { "仅直连" },
+                        "默认仅直连。单个镜像只在直连失败后使用。自动择优和手动测速会访问预设及当前自定义镜像，镜像可看到 IP 和下载版本。",
                     ),
                     playerKernelEntry(),
                     SettingEntry(SettingId.ExportLogs, "导出诊断日志", "保存文件", "分享前请检查内容，勿公开完整日志或个人信息"),
@@ -548,18 +566,61 @@ class SettingsRenderer(
                     SettingEntry(SettingId.Credits, "项目致谢", "查看", null),
                 )
 
-            "设备信息" ->
-                listOf(
-                    SettingEntry(SettingId.DeviceCpu, "CPU", Build.SUPPORTED_ABIS.firstOrNull().orEmpty(), null),
-                    SettingEntry(SettingId.DeviceModel, "设备", "${Build.MANUFACTURER} ${Build.MODEL}", null),
-                    SettingEntry(SettingId.DeviceSystem, "系统", "Android ${Build.VERSION.RELEASE} API${Build.VERSION.SDK_INT}", null),
-                    SettingEntry(SettingId.DeviceScreen, "屏幕", SettingsText.screenText(activity.resources), null),
-                    SettingEntry(SettingId.DeviceRam, "RAM", SettingsText.ramText(activity), null),
-                    SettingEntry(SettingId.DeviceDecoder, "硬件解码器", deviceCodecSupportValue, null),
-                )
+            "设备信息" -> deviceEntries(SettingsText.screenText(activity.resources))
 
             else -> emptyList()
         }
+    }
+
+    fun refreshDeviceInfo() {
+        if (sections.getOrNull(state.currentSectionIndex) != "设备信息" || deviceInfoJob?.isActive == true) return
+        val display = binding.root.display
+        val screen = SettingsText.screenText(activity.resources)
+        val context = activity.applicationContext
+        deviceInfoJob = activity.lifecycleScope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                deviceEntries(
+                    screen = screen,
+                    ram = runCatching { SettingsText.ramText(context) }.getOrDefault("未知"),
+                    modes = queryDeviceDisplay(display),
+                    decoders = deviceDecoders,
+                    audio = runCatching { queryDeviceAudio(context) }.getOrDefault(DeviceAudio("未知", "未知", "未知")),
+                )
+            }
+            if (sections.getOrNull(state.currentSectionIndex) == "设备信息" && !activity.isFinishing) {
+                rightAdapter.submit(entries)
+            }
+        }
+    }
+
+    private fun deviceEntries(
+        screen: String,
+        ram: String = "检测中…",
+        modes: DeviceDisplay? = null,
+        decoders: DeviceDecoders? = null,
+        audio: DeviceAudio? = null,
+    ): List<SettingEntry> {
+        val pending = "检测中…"
+        val hw = if (Build.VERSION.SDK_INT >= 29) "硬解" else "硬解（推测）"
+        return listOf(
+            SettingEntry(SettingId.DeviceCpu, "CPU", Build.SUPPORTED_ABIS.firstOrNull().orEmpty(), null),
+            SettingEntry(SettingId.DeviceModel, "设备", "${Build.MANUFACTURER} ${Build.MODEL}", null),
+            SettingEntry(SettingId.DeviceSystem, "系统", "Android ${Build.VERSION.RELEASE} API${Build.VERSION.SDK_INT}", null),
+            SettingEntry(SettingId.DeviceRam, "RAM", ram, null),
+            SettingEntry(SettingId.DeviceScreen, "应用 UI", screen, "界面尺寸不代表视频分辨率或面板物理分辨率。"),
+            SettingEntry(SettingId.DeviceMode, "当前显示模式", modes?.current ?: pending, null),
+            SettingEntry(SettingId.DeviceMaxMode, "系统上报最高模式", modes?.highest ?: pending, "按像素数排序，同分辨率取最高刷新率。"),
+            SettingEntry(SettingId.DeviceRefreshRates, "支持刷新率（各模式汇总）", "", modes?.rates ?: pending),
+            SettingEntry(SettingId.DeviceHdr, "HDR 显示能力（系统上报）", "", modes?.hdr ?: pending),
+            SettingEntry(SettingId.DeviceDecoder, "H.264 $hw", decoders?.h264 ?: pending, "4K 指 3840×2160，4K60 指该尺寸下 60 帧/秒。系统未上报不代表不支持。"),
+            SettingEntry(SettingId.DeviceHevc, "HEVC (H.265) $hw", decoders?.hevc ?: pending, null),
+            SettingEntry(SettingId.DeviceAv1, "AV1 $hw", decoders?.av1 ?: pending, null),
+            SettingEntry(SettingId.DeviceDolbyVision, "Dolby Vision $hw", decoders?.dolbyVision ?: pending, "解码器能力不等同于显示能力，也不保证实际播放流畅。"),
+            SettingEntry(SettingId.DeviceAudioDecoders, "系统音频解码器", decoders?.audioText ?: pending, "检查 AC-3、E-AC-3、E-AC-3 JOC，含软件解码。检测到 JOC 不代表已输出全景声。"),
+            SettingEntry(SettingId.DeviceAudioDirect, "系统直接播放能力", audio?.direct ?: pending, "按 48 kHz、5.1 声道查询，不代表正在透传。"),
+            SettingEntry(SettingId.DeviceAudioRoute, "媒体输出路径（系统预选，非播放实测）", "", audio?.route ?: pending),
+            SettingEntry(SettingId.DeviceAudioOutputs, "可用输出设备及上报的杜比格式", "", audio?.outputs ?: pending),
+        )
     }
 
     private fun playerKernelEntry(): SettingEntry {

@@ -154,6 +154,14 @@ class AppPrefs internal constructor(
         get() = updatePrefs.getString("mirror", "").orEmpty()
         set(value) = updatePrefs.edit().putString("mirror", value).apply()
 
+    var autoUpdateMirror: Boolean
+        get() = updatePrefs.getBoolean("autoMirror", false)
+        set(value) = updatePrefs.edit().putBoolean("autoMirror", value).apply()
+
+    var savedCustomUpdateMirror: String
+        get() = updatePrefs.getString("customMirror", updateMirror).orEmpty()
+        set(value) = updatePrefs.edit().putString("customMirror", value).apply()
+
     var autoUpdateIgnoredVersionName: String?
         get() = prefs.getString(KEY_AUTO_UPDATE_IGNORED_VERSION_NAME, null)?.trim()?.takeIf { it.isNotBlank() }
         set(value) = prefs.edit().putString(KEY_AUTO_UPDATE_IGNORED_VERSION_NAME, value?.trim()).apply()
@@ -435,6 +443,10 @@ class AppPrefs internal constructor(
     var playerCdnPreference: String
         get() = prefs.getString(KEY_PLAYER_CDN_PREFERENCE, PLAYER_CDN_BILIVIDEO) ?: PLAYER_CDN_BILIVIDEO
         set(value) = prefs.edit().putString(KEY_PLAYER_CDN_PREFERENCE, value).apply()
+
+    var playerCdnAutoEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PLAYER_CDN_AUTO_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_PLAYER_CDN_AUTO_ENABLED, value).apply()
 
     /**
      * When enabled, try to rewrite live m3u8 urls to remove Bilibili's transcoding suffix
@@ -816,6 +828,10 @@ class AppPrefs internal constructor(
             prefs.edit().putString(KEY_PLAYER_VIDEOSHOT_PREVIEW_SIZE, normalized).apply()
         }
 
+    var playerAudioOutputMode: String
+        get() = prefs.getString(KEY_PLAYER_AUDIO_OUTPUT_MODE, "auto") ?: "auto"
+        set(value) = prefs.edit().putString(KEY_PLAYER_AUDIO_OUTPUT_MODE, value).apply()
+
     var playerAudioBalanceLevel: String
         get() {
             val raw = prefs.getString(KEY_PLAYER_AUDIO_BALANCE_LEVEL, PLAYER_AUDIO_BALANCE_OFF) ?: PLAYER_AUDIO_BALANCE_OFF
@@ -1154,6 +1170,7 @@ class AppPrefs internal constructor(
         private const val KEY_PLAYER_STYLE = "player_style"
         private const val KEY_PLAYER_AUDIO_ID = "player_audio_id"
         private const val KEY_PLAYER_CDN_PREFERENCE = "player_cdn_preference"
+        private const val KEY_PLAYER_CDN_AUTO_ENABLED = "player_cdn_auto_enabled"
         private const val KEY_LIVE_HIGH_BITRATE_ENABLED = "live_high_bitrate_enabled"
         private const val KEY_SUBTITLE_LANG = "subtitle_lang"
         private const val KEY_SUBTITLE_ENABLED_DEFAULT = "subtitle_enabled_default"
@@ -1192,6 +1209,7 @@ class AppPrefs internal constructor(
         private const val KEY_PLAYER_PERSISTENT_CLOCK = "player_persistent_clock"
         private const val KEY_PLAYER_TOUCH_GESTURES_ENABLED = "player_touch_gestures_enabled"
         private const val KEY_PLAYER_VIDEOSHOT_PREVIEW_SIZE = "player_videoshot_preview_size"
+        private const val KEY_PLAYER_AUDIO_OUTPUT_MODE = "player_audio_output_mode"
         private const val KEY_PLAYER_AUDIO_BALANCE_LEVEL = "player_audio_balance_level"
         private const val KEY_PLAYER_PLAYBACK_MODE = "player_playback_mode"
         private const val KEY_PLAYER_SETTINGS_APPLY_TO_GLOBAL = "player_settings_apply_to_global"

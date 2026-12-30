@@ -165,4 +165,62 @@ class CdnReadSessionTest {
         assertThrows(InterruptedIOException::class.java) { session.read(4) { throw IOException() } }
         assertEquals(1, attempts)
     }
+
+    @Test fun slowReadsSwitchOnceAtNextByteWithoutCountingIdleTime() {
+        var now = 0L
+        val switches = mutableListOf<Triple<Int, Long, Long>>()
+        val session = CdnReadSession(1, 2, 1_000_000L, slowSwitch = { next, delivered, remaining ->
+            switches += Triple(next, delivered, remaining)
+            remaining
+        }, nanoTime = { now }) { _, _, _ -> error("unexpected reconnect") }
+        repeat(4) {
+            now += 10_000_000_000L
+            session.read(1024) { it }
+        }
+        repeat(2) { session.read(1024) { now += 3_000_000_000L; it } }
+        assertTrue(switches.isEmpty())
+        repeat(5) { session.read(1024) { now += 3_000_000_000L; it } }
+        assertEquals(listOf(Triple(0, 6144L, 993856L)), switches)
+    }
+
+    @Test fun failedSpeculativeOpenKeepsCurrentLineAndBothReconnects() {
+        var now = 0L
+        var attempts = 0
+        val retries = mutableListOf<Int>()
+        val session = CdnReadSession(0, 3, -1L, slowSwitch = { _, _, _ ->
+            attempts++
+            throw SocketTimeoutException()
+        }, nanoTime = { now }) { next, delivered, _ ->
+            assertEquals(3L, delivered)
+            retries += next
+            -1L
+        }
+        repeat(3) { assertEquals(1, session.read(1) { now += 3_000_000_000L; it }) }
+        assertEquals(1, attempts)
+        assertThrows(IOException::class.java) { session.read(1) { throw IOException() } }
+        assertEquals(listOf(1, 2), retries)
+    }
+
+    @Test fun noSwitchOnSingleCandidateShortTailOrFastRecovery() {
+        var now = 0L
+        fun session(count: Int, length: Long) = CdnReadSession(0, count, length,
+            slowSwitch = { _, _, _ -> error("unexpected switch") }, nanoTime = { now },
+        ) { _, _, _ -> error("unexpected reconnect") }
+        for (s in listOf(session(1, -1L), session(2, 100L))) {
+            repeat(4) { s.read(1) { now += 3_000_000_000L; it } }
+        }
+        val recovered = session(2, -1L)
+        for (size in listOf(1, 512 * 1024, 1, 1)) {
+            recovered.read(size) { now += 3_000_000_000L; it }
+        }
+    }
+
+    @Test fun speculativeOpenNeverSwallowsCancellation() {
+        var now = 0L
+        val cancelled = IOException(InterruptedIOException())
+        val session = CdnReadSession(0, 2, -1L, slowSwitch = { _, _, _ -> throw cancelled },
+            nanoTime = { now }) { _, _, _ -> error("unexpected reconnect") }
+        repeat(2) { session.read(1) { now += 3_000_000_000L; it } }
+        assertSame(cancelled, assertThrows(IOException::class.java) { session.read(1) { error("cancelled") } })
+    }
 }

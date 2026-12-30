@@ -10,7 +10,9 @@ import blbl.cat3399.core.api.video.VideoMediaRequestProfile
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.net.BiliClient
 import blbl.cat3399.feature.player.Playable
+import blbl.cat3399.feature.player.formatPlaybackAudio
 import tv.danmaku.ijk.media.player.IMediaPlayer
+import tv.danmaku.ijk.media.player.IjkMediaMeta
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
 import java.io.File
 import java.io.IOException
@@ -25,6 +27,7 @@ internal class IjkPlayerEngine(
     private val listeners: MutableSet<BlblPlayerEngine.Listener> = CopyOnWriteArraySet()
 
     private var ijk: IjkMediaPlayer? = null
+    private var cachedMediaDebug: MediaDebug? = null
     private var prepared: Boolean = false
     private var buffering: Boolean = false
     private var preparing: Boolean = false
@@ -182,6 +185,7 @@ internal class IjkPlayerEngine(
 
     override fun setSource(source: PlaybackSource) {
         this.source = source
+        cachedMediaDebug = null
         nativeHttpEventCount = 0
         prepared = false
         buffering = false
@@ -445,6 +449,7 @@ internal class IjkPlayerEngine(
                 }.also { p ->
             p.setOnPreparedListener(
                 IMediaPlayer.OnPreparedListener {
+                    cachedMediaDebug = null
                     prepared = true
                     buffering = false
                     preparing = false
@@ -488,6 +493,10 @@ internal class IjkPlayerEngine(
             p.setOnInfoListener(
                 IMediaPlayer.OnInfoListener { _, what, _ ->
                     when (what) {
+                        IMediaPlayer.MEDIA_INFO_AUDIO_RENDERING_START,
+                        IMediaPlayer.MEDIA_INFO_METADATA_UPDATE,
+                        -> cachedMediaDebug = null
+
                         IMediaPlayer.MEDIA_INFO_BUFFERING_START -> {
                             buffering = true
                             updateState(Player.STATE_BUFFERING)
@@ -500,6 +509,7 @@ internal class IjkPlayerEngine(
                         }
 
                         IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START -> {
+                            cachedMediaDebug = null
                             if (visibleSeekClearsOnFirstFrame) clearVisibleSeekPosition()
                             listeners.forEach { it.onRenderedFirstFrame() }
                         }
@@ -575,6 +585,33 @@ internal class IjkPlayerEngine(
             )
         }
         runCatching { p.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "allowed_extensions", "ALL") }
+    }
+
+    private class MediaDebug(val audio: String, val video: String?)
+
+    internal fun audioDebugText(): String = mediaDebug()?.audio ?: "音轨 未知"
+
+    internal fun videoDebugLabel(): String? = mediaDebug()?.video
+
+    private fun mediaDebug(): MediaDebug? {
+        if (!prepared) return null
+        cachedMediaDebug?.let { return it }
+        // mediaInfo crosses JNI and parses every stream. Read only on demand after a metadata change.
+        val info = runCatching { ijk?.mediaInfo }.getOrNull()
+        val stream = info?.mMeta?.mAudioStream
+        val decoder = listOfNotNull(info?.mAudioDecoder, info?.mAudioDecoderImpl).map { it.trim() }.filter { it.isNotEmpty() }
+        val audio =
+            formatPlaybackAudio(
+                codec = stream?.mCodecName,
+                channels = stream?.mChannelLayout?.takeIf { it > 0L }?.countOneBits(),
+                sampleRate = stream?.mSampleRate,
+                bitrate = stream?.mBitrate,
+                decoder = decoder.joinToString("/"),
+            )
+        val video = info?.mMeta?.mVideoStream
+        val pixelFormat = video?.mMeta?.getString(IjkMediaMeta.IJKM_KEY_CODEC_PIXEL_FORMAT)
+        return MediaDebug(audio, formatIjkVideoLabel(video?.mCodecName, video?.mCodecProfile, pixelFormat))
+            .also { cachedMediaDebug = it }
     }
 
     internal data class IjkDebugSnapshot(
@@ -774,6 +811,15 @@ internal class IjkPlayerEngine(
         private const val VISIBLE_SEEK_POSITION_TIMEOUT_MS: Long = 10_000L
     }
 }
+
+private val videoLabelPart = Regex("[A-Za-z0-9][A-Za-z0-9 ._+():-]{0,35}")
+
+internal fun formatIjkVideoLabel(codec: String?, profile: String?, pixelFormat: String?): String? =
+    listOfNotNull(codec, profile, pixelFormat)
+        .map { it.trim() }
+        .filter { it.matches(videoLabelPart) && !it.equals("unknown", ignoreCase = true) }
+        .joinToString(" ")
+        .ifEmpty { null }
 
 internal data class IjkHttpHeaders(
     val mediaRequestProfile: VideoMediaRequestProfile,

@@ -10,6 +10,7 @@ import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
+import blbl.cat3399.core.net.BiliClient
 import java.io.EOFException
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -28,6 +29,19 @@ internal class CdnFailoverState(
 ) {
     @Volatile
     private var preferredIndex: Int = 0
+
+    // Shared across reads, seeks and segment opens for this representation.
+    @Volatile private var triedSlowSwitch = false
+
+    fun watchSpeed(): Boolean = !triedSlowSwitch && candidates.size > 1 &&
+        kind != DebugStreamKind.AUDIO && BiliClient.prefs.playerCdnAutoEnabled
+
+    @Synchronized
+    fun claimSlowSwitch(index: Int): Boolean {
+        if (triedSlowSwitch || index != preferredIndex) return false
+        triedSlowSwitch = true
+        return true
+    }
 
     @Synchronized
     fun getPreferredIndex(): Int {
@@ -81,10 +95,18 @@ internal class CdnFailoverDataSource(
                 val openedLength = openUpstream(dataSpec, dataSpec.withUri(candidates[idx]))
                 state.prefer(idx)
                 val length = if (dataSpec.length >= 0) dataSpec.length else openedLength
-                session = CdnReadSession(idx, candidates.size, length) { next, delivered, remaining ->
-                    closeUpstream()
+                fun resumeAt(next: Int, delivered: Long, remaining: Long): Long {
                     val spec = dataSpec.subrange(delivered, remaining).withUri(candidates[next])
-                    openUpstream(dataSpec, spec).also { state.prefer(next) }
+                    return openUpstream(dataSpec, spec).also { state.prefer(next) }
+                }
+                val slowSwitch: ((Int, Long, Long) -> Long?)? = if (state.watchSpeed()) {
+                    { next, delivered, remaining ->
+                        if (state.claimSlowSwitch(idx)) resumeAt(next, delivered, remaining) else null
+                    }
+                } else null
+                session = CdnReadSession(idx, candidates.size, length, slowSwitch) { next, delivered, remaining ->
+                    closeUpstream()
+                    resumeAt(next, delivered, remaining)
                 }
                 return openedLength
             } catch (e: IOException) {
@@ -101,7 +123,10 @@ internal class CdnFailoverDataSource(
         try {
             transferListeners.forEach { ds.addTransferListener(it) }
             val length = ds.open(spec)
+            // A speculative switch must not discard a working connection if the backup fails.
+            val previous = upstream
             upstream = ds
+            if (previous != null) runCatching { previous.close() }
             if (request !== original || Thread.currentThread().isInterrupted) throw InterruptedIOException()
             return length
         } catch (e: Throwable) {
@@ -140,30 +165,68 @@ internal class CdnReadSession(
     private var index: Int,
     private val candidateCount: Int,
     private var remaining: Long,
+    private val slowSwitch: ((Int, Long, Long) -> Long?)? = null,
+    private val nanoTime: () -> Long = System::nanoTime,
     private val reopen: (index: Int, delivered: Long, remaining: Long) -> Long,
 ) {
     private var delivered = 0L
     // Shared by all reads and failed reopens until the next external open (including seeks).
     private var retriesLeft = 2
+    private var monitor = slowSwitch != null && candidateCount > 1
+    private var windowNs = 0L
+    private var windowBytes = 0L
+    private var slowWindows = 0
 
     inline fun read(length: Int, readUpstream: (Int) -> Int): Int {
         if (length == 0) return 0
         while (remaining != 0L) {
+            if (monitor && slowWindows >= 2) {
+                tryFasterLine()
+                if (remaining == 0L) break
+            }
             try {
                 val limit = if (remaining < 0) length else minOf(length.toLong(), remaining).toInt()
+                val start = if (monitor) nanoTime() else 0L
                 val count = readUpstream(limit)
                 if (count == 0) throw IOException("CDN read made no progress")
                 if (count == C.RESULT_END_OF_INPUT && remaining > 0) throw EOFException("CDN stream ended early")
                 if (count > 0) {
+                    if (monitor) recordRead(count, nanoTime() - start)
                     delivered += count
                     if (remaining > 0) remaining -= count
                 }
                 return count
             } catch (e: IOException) {
+                monitor = false
                 reconnect(e)
             }
         }
         return C.RESULT_END_OF_INPUT
+    }
+
+    // Only time actual upstream reads, not pauses or player backpressure between them.
+    private fun recordRead(count: Int, elapsedNs: Long) {
+        windowNs += elapsedNs
+        windowBytes += count
+        if (windowNs < 3_000_000_000L) return
+        slowWindows = if (windowBytes * 1e9 / windowNs < 96 * 1024) slowWindows + 1 else 0
+        windowNs = 0L
+        windowBytes = 0L
+    }
+
+    private fun tryFasterLine() {
+        monitor = false
+        if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
+        if (remaining in 0L until 256L * 1024) return
+        val next = (index + 1) % candidateCount
+        try {
+            val length = slowSwitch?.invoke(next, delivered, remaining) ?: return
+            index = next
+            if (remaining < 0) remaining = length
+        } catch (e: IOException) {
+            if (e.isCdnCancellation()) throw e
+            // The original stream is still open at delivered; real failures keep both retries.
+        }
     }
 
     private fun reconnect(error: IOException) {
@@ -183,13 +246,17 @@ internal class CdnReadSession(
     }
 }
 
+private fun IOException.isCdnCancellation(): Boolean = Thread.currentThread().isInterrupted ||
+    generateSequence<Throwable>(this) { it.cause }.take(16).any {
+        it !is SocketTimeoutException && (it is InterruptedIOException || it is InterruptedException ||
+            it is CancellationException || it.message.equals("Canceled", ignoreCase = true))
+    }
+
 private fun IOException.canRetryCdn(initialOpen: Boolean = false): Boolean {
-    if (Thread.currentThread().isInterrupted) return false
+    if (isCdnCancellation()) return false
     // Media3 wraps OkHttp errors, including cancellation and socket timeouts.
     for (cause in generateSequence<Throwable>(this) { it.cause }.take(16)) {
         when (cause) {
-            is SocketTimeoutException -> continue
-            is InterruptedIOException, is InterruptedException, is CancellationException,
             is FileNotFoundException, is MalformedURLException, is SSLHandshakeException, is SSLPeerUnverifiedException -> return false
             is HttpDataSource.InvalidResponseCodeException -> {
                 // Keep the existing initial fallback for host-specific errors (e.g. 403).
@@ -202,7 +269,6 @@ private fun IOException.canRetryCdn(initialOpen: Boolean = false): Boolean {
                 else -> return false
             }
         }
-        if (cause.message.equals("Canceled", ignoreCase = true)) return false
     }
     return true
 }

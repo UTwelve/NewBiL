@@ -433,6 +433,8 @@
             android:id="@+id/high_energy_curve"
             android:layout_width="0dp"
             android:layout_height="26dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:translationY="8dp"
             android:visibility="gone"
             app:layout_constraintEnd_toEndOf="parent"
@@ -712,6 +714,16 @@
             app:layout_constraintTop_toTopOf="@id/controls_row" />
     </androidx.constraintlayout.widget.ConstraintLayout>
 
+    <blbl.cat3399.feature.player.HighEnergyCurveView
+        android:id="@+id/persistent_high_energy_curve"
+        android:layout_width="0dp"
+        android:layout_height="14dp"
+        android:alpha="0.65"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/progress_persistent_bottom"
+        app:layout_constraintStart_toStartOf="@id/progress_persistent_bottom"
+        app:layout_constraintEnd_toEndOf="@id/progress_persistent_bottom" />
+
     <blbl.cat3399.feature.player.SegmentedProgressBar
         android:id="@+id/progress_persistent_bottom"
         style="?android:attr/progressBarStyleHorizontal"
@@ -833,15 +845,27 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="10dp"
         android:layout_marginTop="10dp"
-        android:layout_marginEnd="10dp"
+        android:layout_marginEnd="4dp"
         android:background="@color/player_overlay_bg"
-        android:padding="10dp"
+        android:padding="8dp"
         android:textColor="?attr/colorOnSurface"
-        android:textSize="13sp"
+        android:textSize="12sp"
         android:visibility="gone"
-        app:layout_constraintEnd_toEndOf="@id/player_view"
+        app:layout_constraintEnd_toStartOf="@id/video_histogram"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
+
+    <blbl.cat3399.feature.player.VideoHistogramView
+        android:id="@+id/video_histogram"
+        android:layout_width="0dp"
+        android:layout_height="148dp"
+        android:layout_marginEnd="10dp"
+        android:background="@color/player_overlay_bg"
+        android:importantForAccessibility="no"
+        android:visibility="gone"
+        app:layout_constraintWidth_percent="0.29"
+        app:layout_constraintEnd_toEndOf="@id/player_view"
+        app:layout_constraintTop_toTopOf="@id/tv_debug" />
 
     <androidx.constraintlayout.widget.Barrier
         android:id="@+id/barrier_live_super_chat_top"
@@ -849,7 +873,7 @@
         android:layout_height="wrap_content"
         app:barrierAllowsGoneWidgets="true"
         app:barrierDirection="bottom"
-        app:constraint_referenced_ids="tv_debug" />
+        app:constraint_referenced_ids="tv_debug,video_histogram" />
 
     <TextView
         android:id="@+id/tv_seek_hint"

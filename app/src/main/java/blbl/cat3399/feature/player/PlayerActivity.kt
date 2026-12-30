@@ -868,14 +868,20 @@ class PlayerActivity : BaseActivity() {
             session = session.copy(engineKind = engineKind)
         }
         updatePersistentBottomProgressBarVisibility()
+        val audioOutputMode = AudioOutputMode.fromPrefValue(prefs.playerAudioOutputMode)
         val engine: BlblPlayerEngine =
             when (engineKind) {
                 PlayerEngineKind.IjkPlayer -> {
+                    if (audioOutputMode == AudioOutputMode.Passthrough) {
+                        AppToast.showLong(this, "IjkPlayer 仅解码，不支持直通。请切换至 ExoPlayer 尝试直通。")
+                    }
                     IjkPlayerEngine(context = this)
                 }
                 PlayerEngineKind.ExoPlayer -> {
                     ExoPlayerEngine(
                         context = this,
+                        audioOutputMode = audioOutputMode,
+                        onAudioOutput = { AppToast.showLong(this, it) },
                         audioBalanceLevel = session.audioBalanceLevel,
                         onTransferHost = { kind, host ->
                             when (kind) {
@@ -912,6 +918,7 @@ class PlayerActivity : BaseActivity() {
                 override fun onPlayerError(error: Throwable) {
                     resetBufferingOverlayState()
                     if (shouldSuppressPlayerError(error)) return
+                    pendingResolutionSuccessHintQn = null
                     AppLog.e("Player", "onPlayerError", error)
                     val playbackException = error as? PlaybackException
                     if (playbackException != null) {
@@ -1028,7 +1035,7 @@ class PlayerActivity : BaseActivity() {
                 override fun onVideoTrackChanged(qn: Int, codecid: Int) {
                     trace?.log("player:videoTrack", "qn=$qn codecid=$codecid pos=${engine.currentPosition}ms")
                     applyResolutionFallbackIfNeeded(requestedQn = session.targetQn, actualQn = qn)
-                    pendingResolutionSuccessHintQn?.let {
+                    if (pendingResolutionSuccessHintQn == qn) {
                         pendingResolutionSuccessHintQn = null
                         showSeekHint("已切换到 ${qnLabel(qn)}", hold = false)
                     }
@@ -1212,7 +1219,8 @@ class PlayerActivity : BaseActivity() {
                     preferCodec = session.preferCodec,
                 )
             }
-        return BiliApi.playUrl(request)
+        val owner = BiliClient.accounts.session
+        return BiliApi.playUrl(request).also { CdnSpeedTest.remember(owner, it) }
     }
 
     private fun shouldAttemptTryLookFallback(stream: VideoPlayStream): Boolean {
@@ -1292,6 +1300,7 @@ class PlayerActivity : BaseActivity() {
         qn: Int,
         fnval: Int,
         constraints: PlaybackConstraints,
+        legacyQuality: LegacyQualityFallback? = null,
     ): PlayFetchResult {
         val riskContext =
             buildPlayUrlRiskContext(
@@ -1336,7 +1345,7 @@ class PlayerActivity : BaseActivity() {
             )
             val stream = fallbackStream.withRiskControl(code = riskCode, message = riskMessage)
             return try {
-                val playable = pickPlayable(stream, constraints)
+                val playable = pickPlayable(stream, constraints, legacyQuality)
                 PlayFetchResult(stream = stream, playable = playable)
             } catch (t: Throwable) {
                 AppLog.e("Player", "risk-control try_look fallback failed reason=$reason context: $riskContext", t)
@@ -1410,7 +1419,7 @@ class PlayerActivity : BaseActivity() {
             )
         }
 
-        val playable = pickPlayable(primaryStream, constraints)
+        val playable = pickPlayable(primaryStream, constraints, legacyQuality)
         return PlayFetchResult(stream = primaryStream, playable = playable)
     }
 
@@ -2788,7 +2797,7 @@ class PlayerActivity : BaseActivity() {
         return null
     }
 
-    private fun effectiveTargetQnForLog(): Int = session.targetQn.takeIf { it > 0 } ?: session.preferredQn
+    private fun effectiveTargetQn(): Int = session.targetQn.takeIf { it > 0 } ?: session.preferredQn
 
     private fun effectiveTargetAudioIdForLog(): Int = session.targetAudioId.takeIf { it > 0 } ?: session.preferAudioId
 
@@ -2799,25 +2808,8 @@ class PlayerActivity : BaseActivity() {
         fun hostOf(url: String): String =
             runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("").lowercase(Locale.US)
 
-        fun isMcdn(url: String): Boolean {
-            val host = hostOf(url)
-            return host.contains("mcdn") && host.contains("bilivideo")
-        }
-
-        fun isBilivideo(url: String): Boolean {
-            val host = hostOf(url)
-            return host.contains("bilivideo") && !isMcdn(url)
-        }
-
-        val preferred =
-            when (preference) {
-                AppPrefs.PLAYER_CDN_MCDN -> candidates.filter(::isMcdn)
-                AppPrefs.PLAYER_CDN_BILIVIDEO -> candidates.filter(::isBilivideo)
-                else -> emptyList()
-            }
-        if (preferred.isEmpty()) return candidates
-        val rest = candidates.filterNot { preferred.contains(it) }
-        return preferred + rest
+        val automatic = if (BiliClient.prefs.playerCdnAutoEnabled) CdnSpeedTest.automaticLine() else null
+        return CdnSpeedTest.order(candidates, preference, automatic, ::hostOf)
     }
 
     private fun dashTrackInfoOf(info: VideoTrackInfo): DashTrackInfo =
@@ -2862,7 +2854,11 @@ class PlayerActivity : BaseActivity() {
         return null
     }
 
-    private suspend fun pickPlayable(stream: VideoPlayStream, constraints: PlaybackConstraints): Playable {
+    private suspend fun pickPlayable(
+        stream: VideoPlayStream,
+        constraints: PlaybackConstraints,
+        legacyQuality: LegacyQualityFallback?,
+    ): Playable {
         stream.vVoucher?.let { recordVVoucher(it) }
         val dash = stream.dash
         var dashVideoMetaForFallback: Playable.VideoOnly? = null
@@ -2877,13 +2873,14 @@ class PlayerActivity : BaseActivity() {
 
             val videoItems =
                 rawVideoItems.filterNot { v ->
-                    v.isDolbyVision && !constraints.allowDolbyVision
+                    (v.isDolbyVision && !constraints.allowDolbyVision) ||
+                        (legacyQuality != null && v.qn == legacyQuality.qn && !legacyQuality.accepts(v.qn, v.codecid))
                 }
 
             val rawQns = rawVideoItems.map { it.qn }.filter { it > 0 }.distinct()
             val availableQns = videoItems.map { it.qn }.filter { it > 0 }.distinct()
 
-            val desiredQn = session.targetQn.takeIf { it > 0 } ?: session.preferredQn
+            val desiredQn = effectiveTargetQn()
             val pickedQn = pickQnByQualityOrder(availableQns, desiredQn)
 
             val candidatesByQn = if (pickedQn > 0) videoItems.filter { it.qn == pickedQn } else videoItems
@@ -3018,7 +3015,7 @@ class PlayerActivity : BaseActivity() {
                         isDolbyVision = pickedIsDolbyVision,
                         videoRepresentations = videoRepresentations,
                     )
-                    return if (session.seamlessQualitySwitchEnabled) {
+                    return if (session.seamlessQualitySwitchEnabled && legacyQuality == null && !seamlessQualitySwitchDisabledForPlayback) {
                         DashPlaybackCatalogResolver.resolve(playable)
                     } else {
                         playable
@@ -3144,11 +3141,12 @@ class PlayerActivity : BaseActivity() {
         resetConstraints: Boolean = true,
         autoPlay: Boolean = true,
         reason: String = "unspecified",
+        legacyQuality: LegacyQualityFallback? = null,
     ) {
         // Defensive: Player/ExoPlayer must only be accessed on main thread.
         if (Thread.currentThread() !== Looper.getMainLooper().thread) {
             lifecycleScope.launch(Dispatchers.Main.immediate) {
-                reloadStream(keepPosition = keepPosition, resetConstraints = resetConstraints, autoPlay = autoPlay, reason = reason)
+                reloadStream(keepPosition, resetConstraints, autoPlay, reason, legacyQuality)
             }
             return
         }
@@ -3157,6 +3155,7 @@ class PlayerActivity : BaseActivity() {
         val bvid = currentBvid
         if (cid <= 0 || bvid.isBlank()) return
         val pos = engine.currentPosition
+        val playbackToken = autoResumeToken
         val reloadStartedAtMs = SystemClock.elapsedRealtime()
         AppLog.i(
             "QualitySwitch",
@@ -3180,8 +3179,18 @@ class PlayerActivity : BaseActivity() {
                         qn = qn,
                         fnval = fnval,
                         constraints = playbackConstraints,
+                        legacyQuality = legacyQuality,
                     )
+                if (legacyQuality != null) {
+                    if (playbackToken != autoResumeToken || engine !== player || legacyQuality.qn != effectiveTargetQn()) return@launch
+                    if (playable !is Playable.Dash || !legacyQuality.accepts(playable.qn, playable.codecid)) {
+                        AppToast.show(this@PlayerActivity, "未找到匹配的画质，保留当前播放")
+                        return@launch
+                    }
+                }
                 val positionBeforeCommit = engine.currentPosition
+                val seekTarget = (if (legacyQuality != null) positionBeforeCommit else pos).takeIf { keepPosition }
+                val playAfterReload = if (legacyQuality != null) engine.playWhenReady else autoPlay
                 AppLog.i(
                     "QualitySwitch",
                     "reload fetched reason=$reason costMs=${SystemClock.elapsedRealtime() - reloadStartedAtMs} " +
@@ -3207,10 +3216,11 @@ class PlayerActivity : BaseActivity() {
                                 playable = playable,
                                 subtitle = subtitleConfig,
                                 durationMs = currentViewDurationMs,
-                                initialPositionMs = pos.takeIf { keepPosition },
-                                seamlessQualitySwitchEnabled = session.seamlessQualitySwitchEnabled && !seamlessQualitySwitchDisabledForPlayback,
+                                initialPositionMs = seekTarget,
+                                seamlessQualitySwitchEnabled = legacyQuality == null && session.seamlessQualitySwitchEnabled && !seamlessQualitySwitchDisabledForPlayback,
                             ),
                         )
+                        if (legacyQuality != null) seamlessQualitySwitchDisabledForPlayback = true
                         applyResolutionFallbackIfNeeded(requestedQn = session.targetQn, actualQn = playable.qn)
                         applyAudioFallbackIfNeeded(requestedAudioId = session.targetAudioId, actualAudioId = playable.audioId)
                     }
@@ -3225,7 +3235,7 @@ class PlayerActivity : BaseActivity() {
                                 playable = playable,
                                 subtitle = subtitleConfig,
                                 durationMs = currentViewDurationMs,
-                                initialPositionMs = pos.takeIf { keepPosition },
+                                initialPositionMs = seekTarget,
                                 seamlessQualitySwitchEnabled = session.seamlessQualitySwitchEnabled && !seamlessQualitySwitchDisabledForPlayback,
                             ),
                         )
@@ -3242,7 +3252,7 @@ class PlayerActivity : BaseActivity() {
                                 playable = playable,
                                 subtitle = subtitleConfig,
                                 durationMs = currentViewDurationMs,
-                                initialPositionMs = pos.takeIf { keepPosition },
+                                initialPositionMs = seekTarget,
                                 seamlessQualitySwitchEnabled = session.seamlessQualitySwitchEnabled && !seamlessQualitySwitchDisabledForPlayback,
                             ),
                         )
@@ -3251,12 +3261,12 @@ class PlayerActivity : BaseActivity() {
                 schedulePlayUrlAutoRefresh(playable, reason = "reload_stream")
                 AppLog.i(
                     "QualitySwitch",
-                    "reload commit reason=$reason seekTarget=${if (keepPosition) pos else -1L} positionBeforePrepare=${engine.currentPosition} " +
+                    "reload commit reason=$reason seekTarget=${seekTarget ?: -1L} positionBeforePrepare=${engine.currentPosition} " +
                         "seamlessSource=${engine.isSeamlessQualitySource}",
                 )
                 engine.prepare()
                 (engine as? ExoPlayerEngine)?.exoPlayer?.let { applySubtitleEnabled(it) }
-                engine.playWhenReady = autoPlay
+                engine.playWhenReady = playAfterReload
             } catch (t: Throwable) {
                 AppLog.e("Player", "reloadStream failed", t)
                 if (!handlePlayUrlErrorIfNeeded(t)) {
@@ -3727,7 +3737,7 @@ class PlayerActivity : BaseActivity() {
         val selectableQns = parseSelectableDashVideoQnList(stream, constraints)
         val rawAudioIds = parseDashAudioIdList(stream, constraints = PlaybackConstraints())
         val selectableAudioIds = parseDashAudioIdList(stream, constraints = constraints)
-        val targetQn = effectiveTargetQnForLog()
+        val targetQn = effectiveTargetQn()
         val targetAudioId = effectiveTargetAudioIdForLog()
         AppLog.i(
             "Player",
@@ -3741,7 +3751,7 @@ class PlayerActivity : BaseActivity() {
     }
 
     internal fun logPickedPlayable(source: String, playable: Playable) {
-        val targetQn = effectiveTargetQnForLog()
+        val targetQn = effectiveTargetQn()
         val targetAudioId = effectiveTargetAudioIdForLog()
         when (playable) {
             is Playable.Dash -> {

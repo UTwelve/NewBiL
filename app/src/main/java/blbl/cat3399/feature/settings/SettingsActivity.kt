@@ -100,6 +100,7 @@ class SettingsActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         renderer.ensureInitialFocus()
+        renderer.refreshDeviceInfo()
     }
 
     override fun onDestroy() {

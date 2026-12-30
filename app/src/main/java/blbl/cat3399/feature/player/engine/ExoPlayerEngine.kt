@@ -20,12 +20,15 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.hls.playlist.DefaultHlsPlaylistParserFactory
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
@@ -41,10 +44,15 @@ import blbl.cat3399.core.api.video.VideoMediaRequestProfile
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.net.BiliClient
 import blbl.cat3399.feature.player.AudioBalanceLevel
+import blbl.cat3399.feature.player.AudioOutputMode
+import blbl.cat3399.feature.player.AudioOutputPolicy
 import blbl.cat3399.feature.player.CdnFailoverDataSourceFactory
 import blbl.cat3399.feature.player.CdnFailoverState
 import blbl.cat3399.feature.player.DebugStreamKind
 import blbl.cat3399.feature.player.Playable
+import blbl.cat3399.feature.player.audioOutputRoute
+import blbl.cat3399.feature.player.audioTrackOutput
+import blbl.cat3399.feature.player.isPassthroughEncoding
 import okhttp3.OkHttpClient
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -74,11 +82,15 @@ internal class ExoPlayerEngine(
     private val onBytesTransferred: ((kind: DebugStreamKind, bytesTransferred: Long) -> Unit)? = null,
     private val onLiveHlsDebugInfo: ((LiveHlsDebugInfo) -> Unit)? = null,
     audioBalanceLevel: AudioBalanceLevel = AudioBalanceLevel.Off,
+    audioOutputMode: AudioOutputMode,
+    private val onAudioOutput: (String) -> Unit,
 ) : BlblPlayerEngine {
     private val appContext: Context = context.applicationContext
     private val seamlessManifestFile: File = File(appContext.cacheDir, "blbl_seamless_dash_${System.identityHashCode(this)}.mpd")
 
     private val volumeBalanceProcessor = VolumeBalanceAudioProcessor(level = audioBalanceLevel)
+    internal val audioPolicy = AudioOutputPolicy(audioOutputMode, audioBalanceLevel != AudioBalanceLevel.Off)
+    internal fun pollPcmPeak(): Float? = volumeBalanceProcessor.pollPeak()
     private val loadControl: DefaultLoadControl =
         DefaultLoadControl.Builder()
             // Keep roughly one forward buffer window behind the playhead so in-buffer seek
@@ -91,7 +103,7 @@ internal class ExoPlayerEngine(
     private val trackSelector = DefaultTrackSelector(context, SeamlessQualityTrackSelectionFactory(seamlessQualityController))
 
     val exoPlayer: ExoPlayer =
-        ExoPlayer.Builder(context, BlblRenderersFactory(context.applicationContext, volumeBalanceProcessor))
+        ExoPlayer.Builder(context, BlblRenderersFactory(context.applicationContext, volumeBalanceProcessor, audioPolicy))
             .setLoadControl(loadControl)
             .setTrackSelector(trackSelector)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
@@ -109,6 +121,15 @@ internal class ExoPlayerEngine(
     private var qualitySwitchStartedAtMs: Long = 0L
     private var qualitySwitchStartedPositionMs: Long = 0L
     private var qualitySwitchFormatChangedAtMs: Long = 0L
+
+    internal var audioDecoderName: String? = null
+        private set
+    private var encodedTrack = false
+    private var lastAudioNotice: String? = null
+    internal var lastAudioOutput: String? = null
+        private set
+    internal var lastAudioError: String? = null
+        private set
 
     override val kind: PlayerEngineKind = PlayerEngineKind.ExoPlayer
     override val capabilities: EngineCapabilities = EngineCapabilities(subtitlesSupported = true)
@@ -146,6 +167,8 @@ internal class ExoPlayerEngine(
         get() = exoPlayer.playbackParameters.speed
 
     override fun setPlaybackSpeed(speed: Float) {
+        audioPolicy.normalSpeed = speed == 1f
+        reopenIfPcmRequired()
         exoPlayer.setPlaybackSpeed(speed)
     }
 
@@ -216,6 +239,17 @@ internal class ExoPlayerEngine(
         exoPlayer.addListener(
             object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
+                    val failedFormat = when (val cause = error.cause) {
+                        is AudioSink.InitializationException -> cause.format
+                        is AudioSink.WriteException -> cause.format
+                        is AudioSink.ConfigurationException -> cause.format
+                        else -> null
+                    }
+                    if (audioPolicy.retryAsPcm(failedFormat?.sampleMimeType)) {
+                        AppLog.w("Player", "Encoded audio output failed; retrying with PCM once")
+                        exoPlayer.prepare()
+                        return
+                    }
                     listeners.forEach { it.onPlayerError(error) }
                 }
 
@@ -241,6 +275,10 @@ internal class ExoPlayerEngine(
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
+                    if (tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO } && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)) {
+                        val reason = audioPolicy.pcmReason
+                        notifyAudioOutput(if (reason == null) "当前音轨无法直通或解码" else "$reason：当前音轨无法以 PCM 输出")
+                    }
                     if (qualitySwitchTargetQn != null) {
                         AppLog.i("QualitySwitch", "tracks changed targetQn=$qualitySwitchTargetQn ${describeVideoTracks(tracks)}")
                     }
@@ -283,6 +321,48 @@ internal class ExoPlayerEngine(
                     listeners.forEach { it.onVideoTrackChanged(qn = qn, codecid = codecid) }
                 }
 
+                override fun onAudioDecoderInitialized(
+                    eventTime: AnalyticsListener.EventTime,
+                    decoderName: String,
+                    initializedTimestampMs: Long,
+                    initializationDurationMs: Long,
+                ) {
+                    audioDecoderName = decoderName
+                }
+
+                override fun onAudioDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
+                    if (audioDecoderName == decoderName) audioDecoderName = null
+                }
+
+                override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+                    val config = audioTrackConfig
+                    encodedTrack = config.offload || isPassthroughEncoding(config.encoding)
+                    if (reopenIfPcmRequired()) return
+                    val route = audioOutputRoute(config.encoding, config.offload, audioPolicy.pcmReason)
+                    val output = audioTrackOutput(config.encoding, config.channelConfig, config.sampleRate)
+                    lastAudioOutput = "${audioPolicy.mode.label} · $route · $output"
+                    if (audioPolicy.mode == AudioOutputMode.Passthrough) notifyAudioOutput("$route · $output")
+                }
+
+                override fun onAudioDisabled(eventTime: AnalyticsListener.EventTime, decoderCounters: DecoderCounters) {
+                    // Track release callbacks can arrive after a replacement has already initialized.
+                    encodedTrack = false
+                    lastAudioOutput = null
+                }
+
+                override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
+                    lastAudioError =
+                        when (audioSinkError) {
+                            is AudioSink.InitializationException -> "输出初始化(${audioSinkError.audioTrackState})"
+                            is AudioSink.WriteException -> "输出写入(${audioSinkError.errorCode})"
+                            else -> "音频输出"
+                        }
+                }
+
+                override fun onAudioCodecError(eventTime: AnalyticsListener.EventTime, audioCodecError: Exception) {
+                    lastAudioError = "音频解码"
+                }
+
                 override fun onAudioInputFormatChanged(
                     eventTime: AnalyticsListener.EventTime,
                     format: Format,
@@ -299,6 +379,11 @@ internal class ExoPlayerEngine(
     }
 
     override fun setSource(source: PlaybackSource) {
+        audioPolicy.resetForSource()
+        encodedTrack = false
+        audioDecoderName = null
+        lastAudioOutput = null
+        lastAudioError = null
         AppLog.i(
             "QualitySwitch",
             "setSource type=${source.javaClass.simpleName} seamlessRequested=${(source as? PlaybackSource.Vod)?.seamlessQualitySwitchEnabled == true} " +
@@ -403,6 +488,25 @@ internal class ExoPlayerEngine(
 
     fun setAudioBalanceLevel(level: AudioBalanceLevel) {
         volumeBalanceProcessor.setLevel(level)
+        audioPolicy.balanceEnabled = level != AudioBalanceLevel.Off
+        reopenIfPcmRequired()
+    }
+
+    private fun notifyAudioOutput(message: String) {
+        if (message == lastAudioNotice) return
+        lastAudioNotice = message
+        onAudioOutput(message)
+    }
+
+    // An active bypass renderer will not renegotiate just because a sink capability changed.
+    private fun reopenIfPcmRequired(): Boolean {
+        if (!encodedTrack || audioPolicy.pcmReason == null) return false
+        if (playbackState != Player.STATE_READY && playbackState != Player.STATE_BUFFERING) return false
+        encodedTrack = false
+        lastAudioOutput = null
+        exoPlayer.stop()
+        exoPlayer.prepare()
+        return true
     }
 
     private fun createCdnFactory(
@@ -882,12 +986,24 @@ private const val LIVE_HLS_DEBUG_RECENT_SEGMENT_COUNT = 3
 private class BlblRenderersFactory(
     context: Context,
     private val volumeBalanceProcessor: VolumeBalanceAudioProcessor,
+    private val policy: AudioOutputPolicy,
 ) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
-        return DefaultAudioSink.Builder(context)
+        val sink = DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf(volumeBalanceProcessor))
             .build()
+        return object : ForwardingAudioSink(sink) {
+            override fun supportsFormat(format: Format): Boolean =
+                policy.allowsSinkFormat(format.sampleMimeType) && super.supportsFormat(format)
+
+            override fun getFormatSupport(format: Format): Int =
+                if (policy.allowsSinkFormat(format.sampleMimeType)) super.getFormatSupport(format) else AudioSink.SINK_FORMAT_UNSUPPORTED
+
+            override fun getFormatOffloadSupport(format: Format): AudioOffloadSupport =
+                if (policy.mode == AudioOutputMode.Auto && policy.pcmReason == null) super.getFormatOffloadSupport(format)
+                else AudioOffloadSupport.DEFAULT_UNSUPPORTED
+        }
     }
 }

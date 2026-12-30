@@ -7,6 +7,7 @@ import androidx.media3.common.util.UnstableApi
 import blbl.cat3399.feature.player.AudioBalanceLevel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.log10
@@ -34,6 +35,26 @@ internal class VolumeBalanceAudioProcessor(
     private var programMeanSquare: Double? = null
     private var currentGain: Float = 1.0f
 
+    // Only measure the PCM supplied to the sink while the debug overlay is polling.
+    // -1 means no PCM buffer arrived (e.g. passthrough), distinct from a silent buffer.
+    private val debugPeak = AtomicInteger(-1)
+    @Volatile private var debugUntil = 0L
+
+    fun pollPeak(): Float? {
+        val now = System.nanoTime()
+        val stale = debugUntil == 0L || now > debugUntil
+        debugUntil = now + 1_800_000_000L
+        val sample = debugPeak.getAndSet(-1)
+        return if (stale || sample < 0) null else sample / 32768f
+    }
+
+    private fun observePcm(out: ByteBuffer) {
+        val until = debugUntil
+        if (until == 0L || System.nanoTime() > until) return
+        val peak = pcmPeak(out, inputEncoding == C.ENCODING_PCM_FLOAT)
+        if (peak > debugPeak.get()) debugPeak.set(peak)
+    }
+
     init {
         resetAdaptiveState()
     }
@@ -56,6 +77,7 @@ internal class VolumeBalanceAudioProcessor(
         if (currentLevel == AudioBalanceLevel.Off || !isActive) {
             out.put(inputBuffer)
             out.flip()
+            observePcm(out)
             return
         }
 
@@ -171,6 +193,7 @@ internal class VolumeBalanceAudioProcessor(
 
         inputBuffer.position(endPos)
         out.flip()
+        observePcm(out)
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -198,6 +221,7 @@ internal class VolumeBalanceAudioProcessor(
     }
 
     private fun resetAdaptiveState() {
+        debugPeak.set(-1)
         signalAccumulatedSec = 0.0
         calibrationSumSquares = 0.0
         calibrationSampleCount = 0L

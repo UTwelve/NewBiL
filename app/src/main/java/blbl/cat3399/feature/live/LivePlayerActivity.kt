@@ -54,6 +54,7 @@ import blbl.cat3399.core.ui.popup.PopupHost
 import blbl.cat3399.databinding.ActivityPlayerBinding
 import blbl.cat3399.databinding.ViewLiveSuperChatOverlayBinding
 import blbl.cat3399.feature.player.AudioBalanceLevel
+import blbl.cat3399.feature.player.AudioOutputMode
 import blbl.cat3399.feature.player.PlayerBufferingOverlayController
 import blbl.cat3399.feature.player.PlayerCustomShortcutBindings
 import blbl.cat3399.feature.player.PlayerCustomShortcutDispatchResult
@@ -61,6 +62,7 @@ import blbl.cat3399.feature.player.PlayerCustomShortcutInputPolicy
 import blbl.cat3399.feature.player.PlayerCustomShortcutPressController
 import blbl.cat3399.feature.player.PlayerDefaultShortPressDispatcher
 import blbl.cat3399.feature.player.PlayerDebugMetrics
+import blbl.cat3399.feature.player.samplePlaybackDebug
 import blbl.cat3399.feature.player.PlayerOsdSizing
 import blbl.cat3399.feature.player.PlayerSettingsAdapter
 import blbl.cat3399.feature.player.PlayerTouchController
@@ -298,14 +300,20 @@ class LivePlayerActivity : BaseActivity() {
         if (session.engineKind != engineKind) {
             session = session.copy(engineKind = engineKind)
         }
+        val audioOutputMode = AudioOutputMode.fromPrefValue(prefs.playerAudioOutputMode)
         val engine: BlblPlayerEngine =
             when (engineKind) {
                 PlayerEngineKind.IjkPlayer -> {
+                    if (audioOutputMode == AudioOutputMode.Passthrough) {
+                        AppToast.showLong(this, "IjkPlayer 仅解码，不支持直通。请切换至 ExoPlayer 尝试直通。")
+                    }
                     IjkPlayerEngine(context = this)
                 }
                 PlayerEngineKind.ExoPlayer ->
                     ExoPlayerEngine(
                         context = this,
+                        audioOutputMode = audioOutputMode,
+                        onAudioOutput = { AppToast.showLong(this, it) },
                         onTransferHost = { _, host ->
                             debug.videoTransferHost = host
                         },
@@ -1647,6 +1655,7 @@ class LivePlayerActivity : BaseActivity() {
             if (pickedLine == null) error("No playable live url")
 
             debug.reset()
+            binding.videoHistogram.reset()
             debug.cdnHost = runCatching { Uri.parse(pickedLine.url).host?.lowercase(Locale.US) }.getOrNull()
             liveHlsDebugInfo = null
             engine.setSource(PlaybackSource.Live(url = pickedLine.url))
@@ -1943,6 +1952,8 @@ class LivePlayerActivity : BaseActivity() {
     private fun updateDebugOverlay() {
         val enabled = session.debugEnabled
         binding.tvDebug.visibility = if (enabled) View.VISIBLE else View.GONE
+        binding.videoHistogram.visibility = binding.tvDebug.visibility
+        binding.videoHistogram.reset()
         binding.danmakuView.setDebugEnabled(enabled)
         debugJob?.cancel()
         if (!enabled) return
@@ -1950,20 +1961,21 @@ class LivePlayerActivity : BaseActivity() {
         debugJob =
             lifecycleScope.launch {
                 while (isActive) {
-                    binding.tvDebug.text =
+                    val details =
                         when (engine) {
                             is ExoPlayerEngine -> buildExoDebugText(engine.exoPlayer)
                             is IjkPlayerEngine -> buildIjkDebugText(engine)
                             else -> "-"
                         }
-                    delay(500)
+                    binding.tvDebug.text = binding.samplePlaybackDebug(this@LivePlayerActivity, engine) + "\n" + details
+                    delay(1_000)
                 }
             }
     }
 
     private fun buildExoDebugText(exo: ExoPlayer): String {
         updateDebugVideoStatsFromCounters(exo)
-        val trackFormat = pickSelectedVideoFormat(exo)
+        val trackFormat = exo.videoFormat ?: pickSelectedVideoFormat(exo)
         val trackBitrate =
             trackFormat
                 ?.let { format ->

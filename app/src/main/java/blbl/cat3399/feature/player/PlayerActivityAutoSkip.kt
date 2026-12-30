@@ -84,6 +84,9 @@ internal fun PlayerActivity.updateProgressUi() {
         }
         val pNow = ((uiPos.toDouble() / duration.toDouble()) * PlayerActivity.SEEK_MAX).toInt().coerceIn(0, PlayerActivity.SEEK_MAX)
         updateHighEnergyProgressFraction(pNow.toFloat() / PlayerActivity.SEEK_MAX.toFloat())
+        if (binding.persistentHighEnergyCurve.visibility == View.VISIBLE) {
+            binding.persistentHighEnergyCurve.setProgressFraction(actualProgress.toFloat() / PlayerActivity.SEEK_MAX)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             binding.progressPersistentBottom.setProgress(actualProgress, true)
         } else {
@@ -93,6 +96,7 @@ internal fun PlayerActivity.updateProgressUi() {
     } else {
         binding.seekProgress.secondaryProgress = 0
         binding.progressPersistentBottom.progress = 0
+        binding.persistentHighEnergyCurve.setProgressFraction(0f)
         binding.progressSeekOsd.secondaryProgress = 0
         binding.progressSeekOsd.progress = 0
     }

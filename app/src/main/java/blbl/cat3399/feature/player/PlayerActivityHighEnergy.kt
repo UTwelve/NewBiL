@@ -112,7 +112,25 @@ internal fun PlayerActivity.loadHighEnergyProgressAfterFirstFrame(
         }
 }
 
+internal fun shouldShowPersistentCurve(barVisible: Boolean, enabled: Boolean, values: FloatArray?): Boolean =
+    barVisible && enabled && values != null && values.size >= 2
+
+// Updating the controls must never start a second load of the same danmaku.
+internal fun PlayerActivity.syncPersistentHighEnergyCurve() {
+    val bar = binding.progressPersistentBottom
+    val curve = binding.persistentHighEnergyCurve
+    val values = currentHighEnergyValues
+    if (!shouldShowPersistentCurve(bar.visibility == View.VISIBLE, BiliClient.prefs.playerHighEnergyProgressEnabled, values)) {
+        curve.visibility = View.GONE
+        return
+    }
+    curve.setValues(values)
+    curve.setProgressFraction(bar.progress.toFloat() / bar.max.coerceAtLeast(1))
+    curve.visibility = View.VISIBLE
+}
+
 internal fun PlayerActivity.updateHighEnergyProgressVisibility() {
+    syncPersistentHighEnergyCurve()
     val enabled = BiliClient.prefs.playerHighEnergyProgressEnabled
     val values = currentHighEnergyValues
     val curveView = binding.highEnergyCurve
@@ -152,4 +170,6 @@ internal fun PlayerActivity.clearHighEnergyProgress() {
     currentHighEnergyLoadedKey = null
     binding.highEnergyCurve.clear()
     binding.highEnergyCurve.visibility = View.GONE
+    binding.persistentHighEnergyCurve.clear()
+    binding.persistentHighEnergyCurve.visibility = View.GONE
 }

@@ -46,6 +46,8 @@ import blbl.cat3399.core.update.ApkUpdateFlow
 import blbl.cat3399.core.update.ApkUpdater
 import blbl.cat3399.feature.player.engine.IjkPlayerPlugin
 import blbl.cat3399.feature.player.AudioBalanceLevel
+import blbl.cat3399.feature.player.AudioOutputMode
+import blbl.cat3399.feature.player.CdnSpeedTest
 import blbl.cat3399.feature.player.PlaybackSettingChoices
 import blbl.cat3399.feature.player.PlayerCustomShortcutCatalog
 import blbl.cat3399.feature.risk.GaiaVgateActivity
@@ -93,6 +95,7 @@ class SettingsInteractionHandler(
 
     private var testUpdateJob: Job? = null
     private var testUpdateCheckJob: Job? = null
+    private var networkCheckJob: Job? = null
     private var exportLogsJob: Job? = null
     private var clearCacheJob: Job? = null
     private var cacheSizeJob: Job? = null
@@ -692,6 +695,14 @@ class SettingsInteractionHandler(
                 evictNetworkConnections()
                 renderer.refreshSection(entry.id)
             }
+            SettingId.NetworkDiagnostics -> runNetworkCheck(
+                title = entry.title,
+                status = "准备检查公开接口…",
+                check = { update -> NetworkDiagnostics.run(NetworkDiagnostics.client(prefs.ipv4OnlyEnabled), update) },
+            ) { report ->
+                AppPopup.confirm(activity, entry.title, report, positiveText = "复制结果", negativeText = "关闭",
+                    onPositive = { copyToClipboard(entry.title, report, "已复制网络诊断结果") })
+            }
             SettingId.GaiaVgate -> showGaiaVgateDialog(state.currentSectionIndex, entry.id)
             SettingId.ClearCache -> showClearCacheDialog(state.currentSectionIndex, entry.id)
             SettingId.ConfigTransfer -> showConfigTransferDialog()
@@ -1163,6 +1174,17 @@ class SettingsInteractionHandler(
                 renderer.refreshSection(entry.id)
             }
 
+            SettingId.PlayerCdnSpeedTest -> startCdnSpeedTest()
+
+            SettingId.PlayerCdnAutoEnabled -> {
+                prefs.playerCdnAutoEnabled = !prefs.playerCdnAutoEnabled
+                renderer.refreshSection(entry.id)
+                if (prefs.playerCdnAutoEnabled) {
+                    val line = CdnSpeedTest.automaticLine()
+                    AppToast.show(activity, if (line == null) "暂无有效推荐，请先测速。当前使用手动偏好" else "下次点播优先使用 $line")
+                }
+            }
+
             SettingId.PlayerCdnPreference -> {
                 val options =
                     listOf(
@@ -1177,8 +1199,7 @@ class SettingsInteractionHandler(
                 ) { selected ->
                     val value = options.firstOrNull { it.second == selected }?.first
                         ?: blbl.cat3399.core.prefs.AppPrefs.PLAYER_CDN_BILIVIDEO
-                    prefs.playerCdnPreference = value
-                    renderer.refreshSection(entry.id)
+                    setManualCdn(value)
                 }
             }
 
@@ -1373,6 +1394,37 @@ class SettingsInteractionHandler(
                 }
             }
 
+            SettingId.PlayerAudioOutputMode -> {
+                val options = AudioOutputMode.entries
+                showChoiceDialog(
+                    title = "系统音频输出（下次播放生效）",
+                    items = options.map { it.label },
+                    current = AudioOutputMode.fromPrefValue(prefs.playerAudioOutputMode).label,
+                ) { selected ->
+                    val picked = options.first { it.label == selected }
+                    if (picked == AudioOutputMode.Passthrough && prefs.playerEngineKind == AppPrefs.PLAYER_ENGINE_IJK) {
+                        AppPopup.confirm(
+                            context = activity,
+                            title = "切换默认内核并启用优先直通？",
+                            message = "IjkPlayer 仅支持解码。确认后默认内核改为 ExoPlayer，画质偏好不变。直通时跳过音量均衡，倍速或不支持直通时尝试 PCM 解码。",
+                            positiveText = "切换为 ExoPlayer",
+                            negativeText = "保留原设置",
+                            onPositive = {
+                                prefs.playerEngineKind = AppPrefs.PLAYER_ENGINE_EXO
+                                prefs.playerAudioOutputMode = picked.prefValue
+                                renderer.refreshSection(entry.id)
+                            },
+                        )
+                        return@showChoiceDialog
+                    }
+                    prefs.playerAudioOutputMode = picked.prefValue
+                    if (picked == AudioOutputMode.Passthrough) {
+                        AppToast.showLong(activity, "直通时跳过音量均衡，倍速时尝试 PCM 解码。实际输出见视频调试信息。")
+                    }
+                    renderer.refreshSection(entry.id)
+                }
+            }
+
             SettingId.PlayerAudioBalance -> {
                 val options = AudioBalanceLevel.ordered
                 val current = AudioBalanceLevel.fromPrefValue(prefs.playerAudioBalanceLevel)
@@ -1542,27 +1594,7 @@ class SettingsInteractionHandler(
             )
             SettingId.PlayerKernelCheck -> Unit
 
-            SettingId.UpdateMirror -> {
-                AppPopup.input(
-                    context = activity,
-                    title = "GitHub 镜像前缀（留空关闭）",
-                    initial = prefs.updateMirror,
-                    hint = "https://mirror.example/",
-                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-                    validate = { text ->
-                        val valid = text.isBlank() || ApkUpdater.mirrorPrefix(text) != null
-                        if (!valid) AppToast.showLong(activity, "仅支持 HTTPS 域名，不含账号、路径或参数")
-                        valid
-                    },
-                    onPositive = { text ->
-                        prefs.updateMirror = ApkUpdater.mirrorPrefix(text).orEmpty()
-                        testUpdateCheckJob?.cancel()
-                        state.testUpdateCheckState = TestUpdateCheckState.Idle
-                        state.testUpdateCheckedAtMs = 0L
-                        renderer.refreshSection(entry.id)
-                    },
-                )
-            }
+            SettingId.UpdateMirror -> showUpdateMirrors()
 
             SettingId.CheckUpdate -> {
                 when (val checkState = state.testUpdateCheckState) {
@@ -1584,6 +1616,89 @@ class SettingsInteractionHandler(
         }
     }
 
+    private fun showUpdateMirrors() {
+        val prefs = BiliClient.prefs
+        val presets = ApkUpdater.mirrorPresets
+        val current = ApkUpdater.mirrorPrefix(prefs.updateMirror).orEmpty()
+        val custom = current.takeUnless { it in presets }.orEmpty()
+        val saved = ApkUpdater.mirrorPrefix(prefs.savedCustomUpdateMirror)?.takeUnless { it in presets }.orEmpty()
+        val options = listOf("仅直连", "自动择优（直连、预设及当前自定义）") +
+            presets.map { "直连失败后使用 ${it.removePrefix("https://").trimEnd('/')}" } +
+            listOf("自定义 HTTPS 镜像…", "手动测速（直连、预设及当前自定义）")
+        val checked = when {
+            prefs.autoUpdateMirror -> 1
+            current.isEmpty() -> 0
+            current in presets -> 2 + presets.indexOf(current)
+            else -> options.lastIndex - 1
+        }
+        fun save(mirror: String, automatic: Boolean = false) {
+            if (custom.isNotEmpty()) prefs.savedCustomUpdateMirror = custom
+            prefs.updateMirror = mirror
+            prefs.autoUpdateMirror = automatic
+            testUpdateCheckJob?.cancel()
+            state.testUpdateCheckState = TestUpdateCheckState.Idle
+            state.testUpdateCheckedAtMs = 0L
+            renderer.refreshSection(SettingId.UpdateMirror)
+        }
+        var selected: Int? = null
+        AppPopup.singleChoice(activity, "GitHub 更新镜像", options, checked, onDismiss = {
+            when (val index = selected) {
+                null -> Unit
+                0 -> save("")
+                1 -> save(custom, automatic = true)
+                options.lastIndex -> testUpdateMirrors(custom)
+                options.lastIndex - 1 -> AppPopup.input(
+                    context = activity,
+                    title = "GitHub 镜像前缀（留空关闭）",
+                    initial = custom.ifEmpty { saved },
+                    hint = "https://mirror.example/",
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+                    validate = { text ->
+                        val valid = text.isBlank() || ApkUpdater.mirrorPrefix(text) != null
+                        if (!valid) AppToast.showLong(activity, "仅支持 HTTPS 域名，不含账号、路径或参数")
+                        valid
+                    },
+                    onPositive = { text ->
+                        val mirror = ApkUpdater.mirrorPrefix(text).orEmpty()
+                        save(mirror)
+                        if (mirror !in presets) prefs.savedCustomUpdateMirror = mirror
+                    },
+                )
+                else -> save(presets[index - 2])
+            }
+        }) { index, _ -> selected = index }
+    }
+
+    private fun testUpdateMirrors(custom: String) {
+        var result: String? = null
+        var pending: Job? = null
+        val progress = AppPopup.progress(
+            context = activity,
+            title = "GitHub 更新源测速",
+            status = "正在检查更新清单与安装包样本…",
+            cancelable = true,
+            onNegative = { pending?.cancel() },
+            onDismiss = {
+                pending?.cancel()
+                val message = result
+                if (message != null && !activity.isFinishing && !activity.isDestroyed) {
+                    AppPopup.message(activity, "更新源测速结果", message, positiveText = "关闭")
+                }
+            },
+        ) ?: return
+        pending = activity.lifecycleScope.launch {
+            try {
+                result = ApkUpdater.testMirrors(custom)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                result = "测速失败，请检查网络后重试。"
+            } finally {
+                if (result != null) progress.dismiss()
+            }
+        }
+    }
+
     private fun restartToMain() {
         val intent =
             Intent(activity, MainActivity::class.java)
@@ -1592,10 +1707,71 @@ class SettingsInteractionHandler(
     }
 
     private fun evictNetworkConnections() {
+        CdnSpeedTest.clearRecommendation()
         runCatching { BiliClient.apiOkHttp.connectionPool.evictAll() }
         runCatching { BiliClient.cdnOkHttp.connectionPool.evictAll() }
         runCatching { BiliClient.appCdnOkHttp.connectionPool.evictAll() }
         runCatching { ApkUpdater.evictConnections() }
+    }
+
+    private fun setManualCdn(line: String) {
+        BiliClient.prefs.playerCdnAutoEnabled = false
+        BiliClient.prefs.playerCdnPreference = line
+        renderer.refreshSection(SettingId.PlayerCdnPreference)
+        AppToast.show(activity, "下次点播优先使用 $line")
+    }
+
+    private fun startCdnSpeedTest() = runNetworkCheck(
+        title = "CDN 线路测速",
+        status = "正在获取点播样本…",
+        check = { update -> CdnSpeedTest.run(update) },
+    ) { report ->
+        val prefs = BiliClient.prefs
+        val current = SettingsText.cdnText(prefs.playerCdnPreference)
+        val title = "CDN 测速 · 手动偏好 $current"
+        val line = report.faster
+        if (line == null || (line == current && !prefs.playerCdnAutoEnabled)) {
+            AppPopup.message(activity, title, report.message, positiveText = "关闭")
+        } else {
+            val hint = if (prefs.playerCdnAutoEnabled) "\n自动择优已生效，固定线路将关闭自动择优。" else ""
+            AppPopup.confirm(activity, title, report.message + hint, positiveText = "固定为 $line", negativeText = "关闭",
+                onPositive = { setManualCdn(line) })
+        }
+    }
+
+    private fun <T : Any> runNetworkCheck(
+        title: String,
+        status: String,
+        check: suspend ((String) -> Unit) -> T,
+        showResult: (T) -> Unit,
+    ) {
+        if (networkCheckJob?.isActive == true) return
+        var result: T? = null
+        var pending: Job? = null
+        val progress = AppPopup.progress(
+            context = activity,
+            title = title,
+            status = status,
+            cancelable = true,
+            onNegative = { pending?.cancel() },
+            onDismiss = {
+                pending?.cancel()
+                if (!activity.isFinishing && !activity.isDestroyed) result?.let(showResult)
+            },
+        ) ?: return
+        pending = activity.lifecycleScope.launch {
+            try {
+                result = check { progress.updateStatus("正在检查 $it…") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                ensureActive()
+                AppToast.showLong(activity, "$title 未完成，请检查网络后重试。")
+            } finally {
+                if (progress.isShowing && !activity.isDestroyed) progress.dismiss()
+            }
+        }
+        networkCheckJob = pending
     }
 
     private fun showChoiceDialog(title: String, items: List<String>, current: String, onPicked: (String) -> Unit) {

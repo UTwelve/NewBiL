@@ -10,6 +10,17 @@ internal fun audioLabel(id: Int): String = SettingsText.audioText(id)
 
 private val normalAudioOrder = intArrayOf(30216, 30232, 30280)
 
+internal fun audioChoiceLabel(id: Int, available: Set<Int>): String {
+    val text = audioLabel(id)
+    if (id !in available) return text
+    if (id == 30250) {
+        val normal = normalAudioOrder.lastOrNull { it in available }
+        if (normal != null) return "$text（片源提供，无声请试 ${audioLabel(normal)}）"
+        return "$text（片源提供，需设备支持杜比）"
+    }
+    return "$text（片源提供）"
+}
+
 private fun normalAudioRank(id: Int): Int {
     val idx = normalAudioOrder.indexOf(id)
     return if (idx >= 0) idx else Int.MAX_VALUE
@@ -52,6 +63,9 @@ internal fun pickAudioIdByPreference(availableAudioIds: List<Int>, desiredAudioI
 }
 
 internal fun qnLabel(qn: Int): String = SettingsText.qnText(qn)
+
+internal fun resolutionChoiceLabel(qn: Int, available: Set<Int>): String =
+    if (qn in available) "${qnLabel(qn)}（片源提供）" else qnLabel(qn)
 
 internal fun qnRank(qn: Int): Int {
     val order = intArrayOf(6, 16, 32, 64, 74, 80, 100, 112, 116, 120, 125, 126, 127, 129)

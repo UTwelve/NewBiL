@@ -176,9 +176,11 @@ object ApkUpdateFlow {
                             update = update,
                         ) { dlState ->
                             when (dlState) {
+                                ApkUpdater.Progress.Testing -> popup.updateStatus("正在测速并选择更新源…")
                                 is ApkUpdater.Progress.Connecting -> {
                                     popup.updateProgress(null)
-                                    popup.updateStatus(if (dlState.mirror) "直连失败，正在连接镜像…" else "正在连接 GitHub…")
+                                    val prefix = if (dlState.retry) "换源重试" else "正在连接"
+                                    popup.updateStatus("$prefix ${dlState.host}…")
                                 }
                                 ApkUpdater.Progress.Verifying -> {
                                     popup.updateProgress(null)

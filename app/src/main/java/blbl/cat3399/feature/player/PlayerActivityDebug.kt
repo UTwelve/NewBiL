@@ -56,6 +56,8 @@ internal class PlayerDebugMetrics {
 internal fun PlayerActivity.updateDebugOverlay() {
     val enabled = session.debugEnabled
     binding.tvDebug.visibility = if (enabled) View.VISIBLE else View.GONE
+    binding.videoHistogram.visibility = binding.tvDebug.visibility
+    binding.videoHistogram.reset()
     binding.danmakuView.setDebugEnabled(enabled)
     debugJob?.cancel()
     if (!enabled) return
@@ -63,13 +65,22 @@ internal fun PlayerActivity.updateDebugOverlay() {
     debugJob =
         lifecycleScope.launch {
             while (isActive) {
-                binding.tvDebug.text =
+                val details =
                     when (engine) {
                         is ExoPlayerEngine -> buildDebugText(engine.exoPlayer)
                         is IjkPlayerEngine -> buildDebugText(engine)
                         else -> "-"
                     }
-                delay(500)
+                val requested = session.targetQn.takeIf { it > 0 } ?: session.preferredQn
+                val chosen = session.actualQn.takeIf { it > 0 }?.let(::qnLabel) ?: "未知"
+                val audio = session.actualAudioId.takeIf { it > 0 }?.let(::audioLabel) ?: "未知"
+                binding.tvDebug.text = buildString {
+                    append("画质目标 ").append(qnLabel(requested)).append(" · 选流 ").append(chosen)
+                    append(" · 音质选流 ").append(audio).append('\n')
+                    append(binding.samplePlaybackDebug(this@updateDebugOverlay, engine)).append('\n')
+                    append(details)
+                }
+                delay(1_000)
             }
         }
 }
@@ -96,7 +107,7 @@ private fun PlayerActivity.buildDebugText(exo: ExoPlayer): String {
     sb.append(" spd=").append(String.format(Locale.US, "%.2f", exo.playbackParameters.speed))
     sb.append('\n')
 
-    val trackFormat = pickSelectedVideoFormat(exo)
+    val trackFormat = exo.videoFormat ?: pickSelectedVideoFormat(exo)
     val res = buildDebugResolutionText(exo.videoSize, debug.videoInputWidth, debug.videoInputHeight, trackFormat)
     sb.append("res=").append(res)
     val fps =
