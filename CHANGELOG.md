@@ -1,6 +1,8 @@
 # CHANGELOG
 
-## 0.1.30（未发布）
+## 0.1.30 - 2026-12-30
+
+[下载 NewBiL v0.1.30](https://github.com/UTwelve/NewBiL/releases/download/v0.1.30/NewBiL-v0.1.30.apk) · [发布说明](https://github.com/UTwelve/NewBiL/releases/tag/v0.1.30)
 
 - NewBiL 使用独立包名，可与留存版 v0.1.29 并存。保留原有应用图标、启动画面和电视横幅。
 - 重整「关于应用」，增加项目主页、问题反馈、使用说明和致谢。移除旧交流群和日志上传入口，保留本地诊断日志导出。
