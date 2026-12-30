@@ -1,0 +1,66 @@
+name: Ijk audio kernel
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: cat3399/ijkplayer
+          ref: 9027839eab07e613ec58e16a25b362840276d187
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable AC-3 and E-AC-3 in the pinned Android build
+        run: |
+          set -euo pipefail
+          test "$(git -C FFToolChain rev-parse HEAD)" = 7c1afcd0a759b5f9b7f7e6583a62e6c06722573b
+          cfg=FFToolChain/configs/ijk-ffmpeg-config/module-lite.sh
+          sed -i 's/--enable-decoder=flac"/--enable-decoder=flac --enable-decoder=ac3 --enable-decoder=eac3"/' "$cfg"
+          grep -F -- '--enable-decoder=ac3 --enable-decoder=eac3' "$cfg"
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config --global user.name 'github-actions[bot]'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pkg-config nasm yasm make binutils
+          sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0' 'cmake;3.22.1' 'ndk;27.2.12479018'
+          for name in ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK; do
+            echo "$name=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          done
+      - name: Prepare upstream Android dependencies and patch FFmpeg 7
+        working-directory: FFToolChain
+        run: |
+          set -eo pipefail
+          ./main.sh install -p android -l 'soundtouch yuv openssl xml2'
+          ./main.sh init -p android -l ijkffmpeg7
+      - name: Build FFmpeg for the four Android ABIs
+        working-directory: FFToolChain
+        run: ./main.sh compile -p android -l ijkffmpeg7 -c rebuild
+      - name: Build release AAR
+        working-directory: android/ijkplayer
+        run: ./gradlew --no-daemon :ijkplayer-cmake:assembleRelease
+      - name: Check packaged decoder registration and DASH support
+        run: |
+          set -euo pipefail
+          aar=android/ijkplayer/ijkplayer-cmake/build/outputs/aar/ijkplayer-cmake-release.aar
+          sha256sum "$aar"
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            unzip -p "$aar" "jni/$abi/libijkplayer.so" > "$RUNNER_TEMP/$abi.so"
+            strings "$RUNNER_TEMP/$abi.so" > "$RUNNER_TEMP/$abi.txt"
+            for flag in --enable-decoder=ac3 --enable-decoder=eac3 --enable-decoder=aac --enable-demuxer=dash --enable-libxml2; do
+              grep -qF -- "$flag" "$RUNNER_TEMP/$abi.txt"
+            done
+            grep -qF 'Dolby Digital Plus' "$RUNNER_TEMP/$abi.txt"
+            sha256sum "$RUNNER_TEMP/$abi.so"
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ijkplayer-ac3-eac3
+          path: android/ijkplayer/ijkplayer-cmake/build/outputs/aar/ijkplayer-cmake-release.aar
+          if-no-files-found: error
