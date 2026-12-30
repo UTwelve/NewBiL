@@ -9,14 +9,17 @@
     android:background="@drawable/bg_setting_entry"
     android:clickable="true"
     android:focusable="true"
-    android:padding="18dp"
-    android:stateListAnimator="@animator/blbl_focus_scale">
+    android:paddingHorizontal="20dp"
+    android:paddingVertical="16dp"
+    android:stateListAnimator="@animator/blbl_setting_focus_scale">
 
     <TextView
         android:id="@+id/tv_title"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:textColor="?attr/colorOnSurface"
+        android:layout_marginEnd="16dp"
+        android:duplicateParentState="true"
+        android:textColor="@color/blbl_card_primary_text_selector"
         android:textSize="18sp"
         app:layout_constraintEnd_toStartOf="@id/tv_value"
         app:layout_constraintStart_toStartOf="parent"
@@ -26,7 +29,10 @@
         android:id="@+id/tv_value"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textColor="?android:attr/textColorSecondary"
+        android:ellipsize="end"
+        android:duplicateParentState="true"
+        android:maxLines="1"
+        android:textColor="@color/blbl_card_secondary_text_selector"
         android:textSize="16sp"
         app:layout_constraintBaseline_toBaselineOf="@id/tv_title"
         app:layout_constraintEnd_toEndOf="parent" />
@@ -36,7 +42,8 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:textColor="?android:attr/textColorSecondary"
+        android:duplicateParentState="true"
+        android:textColor="@color/blbl_card_secondary_text_selector"
         android:textSize="14sp"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"

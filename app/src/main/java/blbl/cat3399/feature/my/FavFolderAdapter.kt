@@ -7,6 +7,7 @@ import blbl.cat3399.R
 import blbl.cat3399.core.image.ImageLoader
 import blbl.cat3399.core.image.ImageUrl
 import blbl.cat3399.core.model.FavFolder
+import blbl.cat3399.core.ui.CardMotionEffects
 import blbl.cat3399.core.ui.cloneInUserScale
 import blbl.cat3399.databinding.ItemFavFolderBinding
 
@@ -44,9 +45,26 @@ class FavFolderAdapter(
 
     override fun onBindViewHolder(holder: Vh, position: Int) = holder.bind(items[position], onClick)
 
+    override fun onViewDetachedFromWindow(holder: Vh) {
+        holder.resetCoverMotion()
+        super.onViewDetachedFromWindow(holder)
+    }
+
+    override fun onViewRecycled(holder: Vh) {
+        holder.resetCoverMotion()
+        super.onViewRecycled(holder)
+    }
+
     override fun getItemCount(): Int = items.size
 
     class Vh(private val binding: ItemFavFolderBinding) : RecyclerView.ViewHolder(binding.root) {
+        init {
+            CardMotionEffects.bindFocusCoverMotion(binding.root, binding.ivCover, enableZoom = false)
+        }
+
+        fun resetCoverMotion() {
+            CardMotionEffects.resetFocusCoverMotion(binding.ivCover)
+        }
         fun bind(item: FavFolder, onClick: (position: Int, folder: FavFolder) -> Unit) {
             binding.tvTitle.text = item.title
             binding.tvCount.text = binding.root.context.getString(R.string.my_fav_item_count_fmt, item.mediaCount)

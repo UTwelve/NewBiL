@@ -28,8 +28,7 @@
             android:contentDescription="@string/app_name"
             android:src="@android:drawable/sym_def_app_icon"
             app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay_Blbl_Circular"
-            app:strokeColor="?attr/blblFocusStrokeColor"
-            app:strokeWidth="2dp" />
+            app:strokeWidth="0dp" />
 
         <TextView
             android:id="@+id/tv_badge_live"
@@ -37,7 +36,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="top|end"
             android:layout_margin="@dimen/video_card_duration_padding_v"
-            android:background="#CCFF3B30"
+            android:background="@drawable/bg_badge_live"
             android:paddingHorizontal="@dimen/video_card_duration_padding_h"
             android:paddingVertical="@dimen/video_card_duration_padding_v"
             android:text="LIVE"
@@ -51,10 +50,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/following_grid_name_margin_top"
+        android:duplicateParentState="true"
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="1"
-        android:textColor="?attr/colorOnSurface"
+        android:textColor="@color/blbl_card_primary_text_selector"
         android:textSize="@dimen/following_grid_name_text_size"
         android:textStyle="bold" />
 
@@ -63,10 +63,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/following_grid_sign_margin_top"
+        android:duplicateParentState="true"
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="1"
-        android:textColor="?android:attr/textColorSecondary"
+        android:textColor="@color/blbl_card_secondary_text_selector"
         android:textSize="@dimen/following_grid_sign_text_size" />
 
 </LinearLayout>

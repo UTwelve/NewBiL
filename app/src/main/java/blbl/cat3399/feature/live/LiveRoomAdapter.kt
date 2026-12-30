@@ -8,6 +8,7 @@ import blbl.cat3399.R
 import blbl.cat3399.core.image.ImageLoader
 import blbl.cat3399.core.image.ImageUrl
 import blbl.cat3399.core.model.LiveRoomCard
+import blbl.cat3399.core.ui.CardMotionEffects
 import blbl.cat3399.core.ui.cloneInUserScale
 import blbl.cat3399.core.util.Format
 import blbl.cat3399.databinding.ItemLiveCardBinding
@@ -53,9 +54,26 @@ class LiveRoomAdapter(
 
     override fun onBindViewHolder(holder: Vh, position: Int) = holder.bind(items[position], onClick)
 
+    override fun onViewDetachedFromWindow(holder: Vh) {
+        holder.resetCoverMotion()
+        super.onViewDetachedFromWindow(holder)
+    }
+
+    override fun onViewRecycled(holder: Vh) {
+        holder.resetCoverMotion()
+        super.onViewRecycled(holder)
+    }
+
     override fun getItemCount(): Int = items.size
 
     class Vh(private val binding: ItemLiveCardBinding) : RecyclerView.ViewHolder(binding.root) {
+        init {
+            CardMotionEffects.bindFocusCoverMotion(binding.root, binding.ivCover, enableZoom = true)
+        }
+
+        fun resetCoverMotion() {
+            CardMotionEffects.resetFocusCoverMotion(binding.ivCover)
+        }
         fun bind(item: LiveRoomCard, onClick: (position: Int, room: LiveRoomCard) -> Unit) {
             binding.tvTitle.text = item.title
             binding.tvSubtitle.text =
@@ -84,21 +102,7 @@ class LiveRoomAdapter(
         }
 
         private fun applyStatsOverlayTranslation() {
-            val res = binding.root.resources
-            val textMargin = res.getDimensionPixelSize(R.dimen.video_card_text_margin)
-            val padV = res.getDimensionPixelSize(R.dimen.video_card_duration_padding_v)
-
-            fun applyShiftY() {
-                val overlayH = binding.llStats.height
-                val shiftY = (textMargin + padV) * 0.2f + overlayH * 0.2f
-                binding.llStats.translationY = shiftY
-            }
-
-            if (binding.llStats.height > 0) {
-                applyShiftY()
-            } else {
-                binding.root.post { applyShiftY() }
-            }
+            binding.llStats.translationY = 0f
         }
     }
 }

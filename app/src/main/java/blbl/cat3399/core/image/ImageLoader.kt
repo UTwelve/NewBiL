@@ -22,12 +22,14 @@ object ImageLoader {
     private val placeholder = ColorDrawable(0xFF2A2A2A.toInt())
     private val inFlight = WeakHashMap<ImageView, Job>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val ioDispatcher = Dispatchers.IO.limitedParallelism(4)
+    private val decodeDispatcher = Dispatchers.Default.limitedParallelism(2)
 
     private val cache = object : LruCache<String, Bitmap>(maxCacheBytes()) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
-    fun loadInto(view: ImageView, url: String?) {
+    fun loadInto(view: ImageView, url: String?, maxDecodeWidthPx: Int = 0, preferRgb565: Boolean = false) {
         val normalized = normalizeImageUrl(url)
 
         if (normalized == null) {
@@ -63,8 +65,9 @@ object ImageLoader {
         if (view.drawable !== placeholder) view.setImageDrawable(placeholder)
         val job = scope.launch {
             try {
-                val bytes = withContext(Dispatchers.IO) { BiliClient.getBytes(normalized) }
-                val bmp = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+                val bytes = withContext(ioDispatcher) { BiliClient.getBytes(normalized) }
+                val targetMaxWidth = if (maxDecodeWidthPx > 0) maxDecodeWidthPx else resolveTargetMaxWidth(view)
+                val bmp = withContext(decodeDispatcher) { decodeSampledBitmap(bytes, targetMaxWidth, preferRgb565) }
                 if (bmp != null) {
                     cache.put(normalized, bmp)
                     if ((view.getTag(R.id.tag_image_loader_url) as? String) == normalized) {
@@ -96,8 +99,47 @@ object ImageLoader {
         return if (isBiliCdn) raw.replaceFirst("http://", "https://") else raw
     }
 
+    private fun resolveTargetMaxWidth(view: ImageView): Int {
+        val measuredW = view.width.takeIf { it > 0 } ?: view.layoutParams?.width?.takeIf { it > 0 } ?: 0
+        if (measuredW > 0) {
+            return measuredW.coerceIn(96, DEFAULT_MAX_DECODE_WIDTH)
+        }
+        return DEFAULT_MAX_DECODE_WIDTH
+    }
+
+    private fun decodeSampledBitmap(bytes: ByteArray, maxWidth: Int, preferRgb565: Boolean): Bitmap? {
+        if (bytes.isEmpty()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val outW = bounds.outWidth
+        val outH = bounds.outHeight
+        if (outW <= 0 || outH <= 0) {
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
+        var sampleSize = 1
+        val maxEdge = maxWidth.coerceAtLeast(96)
+        while ((outW / (sampleSize * 2)) >= maxEdge) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            if (preferRgb565) {
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    fun cacheStatsText(): String {
+        val usedMb = cache.size() / (1024f * 1024f)
+        val maxMb = cache.maxSize() / (1024f * 1024f)
+        return String.format(java.util.Locale.US, "%.1f/%.0fMB", usedMb, maxMb)
+    }
+
     private fun maxCacheBytes(): Int {
         val maxMemory = Runtime.getRuntime().maxMemory().toInt()
-        return maxMemory / 16
+        return maxMemory / 8
     }
+
+    private const val DEFAULT_MAX_DECODE_WIDTH = 480
 }

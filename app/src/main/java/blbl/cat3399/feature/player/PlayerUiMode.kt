@@ -190,6 +190,7 @@ internal object PlayerUiMode {
             TypedValue.COMPLEX_UNIT_PX,
             scaledPxF(R.dimen.player_title_text_size),
         )
+        binding.tvTitle.isSelected = true
         (binding.tvTitle.layoutParams as? MarginLayoutParams)?.let { lp ->
             val ms = scaledPx(R.dimen.player_title_margin_start)
             val me = scaledPx(R.dimen.player_title_margin_end)
@@ -210,29 +211,28 @@ internal object PlayerUiMode {
             scaledPxF(R.dimen.player_clock_text_size),
         )
         (binding.tvClock.layoutParams as? MarginLayoutParams)?.let { lp ->
+            val mt = scaledPx(R.dimen.player_clock_margin_end)
             val me = scaledPx(R.dimen.player_clock_margin_end)
-            if (lp.topMargin != 0 || lp.marginEnd != me) {
-                lp.topMargin = 0
+            if (lp.topMargin != mt || lp.marginEnd != me) {
+                lp.topMargin = mt
                 lp.marginEnd = me
                 binding.tvClock.layoutParams = lp
             }
         }
         (binding.titleRow.layoutParams as? MarginLayoutParams)?.let { lp ->
-            val me = scaledPx(R.dimen.player_clock_margin_start)
-            if (lp.marginEnd != me) {
-                lp.marginEnd = me
+            if (lp.marginEnd != 0) {
+                lp.marginEnd = 0
                 binding.titleRow.layoutParams = lp
             }
         }
 
         run {
             val ms = scaledPx(R.dimen.player_title_margin_start)
-            val me = scaledPx(R.dimen.player_title_margin_end)
             val mt = scaledPx(R.dimen.player_title_meta_margin_top)
             (binding.llTitleMeta.layoutParams as? MarginLayoutParams)?.let { lp ->
-                if (lp.marginStart != ms || lp.marginEnd != me || lp.topMargin != mt) {
+                if (lp.marginStart != ms || lp.marginEnd != 0 || lp.topMargin != mt) {
                     lp.marginStart = ms
-                    lp.marginEnd = me
+                    lp.marginEnd = 0
                     lp.topMargin = mt
                     binding.llTitleMeta.layoutParams = lp
                 }
@@ -265,12 +265,15 @@ internal object PlayerUiMode {
                 bottomPadV,
             )
         }
-        if (binding.seekOsdContainer.paddingTop != bottomPadV || binding.seekOsdContainer.paddingBottom != bottomPadV) {
+        val seekOsdDensity = activity.resources.displayMetrics.density
+        val seekOsdPadTop = (8f * seekOsdDensity).toInt()
+        val seekOsdPadBottom = (16f * seekOsdDensity).toInt()
+        if (binding.seekOsdContainer.paddingTop != seekOsdPadTop || binding.seekOsdContainer.paddingBottom != seekOsdPadBottom) {
             binding.seekOsdContainer.setPadding(
                 binding.seekOsdContainer.paddingLeft,
-                bottomPadV,
+                seekOsdPadTop,
                 binding.seekOsdContainer.paddingRight,
-                bottomPadV,
+                seekOsdPadBottom,
             )
         }
 
@@ -345,9 +348,8 @@ internal object PlayerUiMode {
             scaledPxF(R.dimen.player_time_text_size),
         )
         (binding.tvTime.layoutParams as? MarginLayoutParams)?.let { lp ->
-            val me = scaledPx(R.dimen.player_time_margin_end)
-            if (lp.marginEnd != me) {
-                lp.marginEnd = me
+            if (lp.marginEnd != 0) {
+                lp.marginEnd = 0
                 binding.tvTime.layoutParams = lp
             }
         }
@@ -358,11 +360,17 @@ internal object PlayerUiMode {
         )
         (binding.tvSeekOsdTime.layoutParams as? MarginLayoutParams)?.let { lp ->
             val me = scaledPx(R.dimen.player_seek_osd_margin_h)
-            val mb = scaledPx(R.dimen.player_seek_osd_margin_bottom)
-            if (lp.marginEnd != me || lp.bottomMargin != mb) {
+            if (lp.marginEnd != me) {
                 lp.marginEnd = me
-                lp.bottomMargin = mb
                 binding.tvSeekOsdTime.layoutParams = lp
+            }
+        }
+        (binding.tvSeekOsdChapter.layoutParams as? MarginLayoutParams)?.let { lp ->
+            val mh = scaledPx(R.dimen.player_seek_osd_margin_h)
+            if (lp.marginStart != mh || lp.marginEnd != mh) {
+                lp.marginStart = mh
+                lp.marginEnd = mh
+                binding.tvSeekOsdChapter.layoutParams = lp
             }
         }
 
@@ -382,10 +390,9 @@ internal object PlayerUiMode {
             binding.tvSeekHint.setPadding(hintPadH, hintPadV, hintPadH, hintPadV)
         }
         (binding.tvSeekHint.layoutParams as? MarginLayoutParams)?.let { lp ->
-            val ms = scaledPx(R.dimen.player_seek_hint_margin_start)
             val mb = scaledPx(R.dimen.player_seek_hint_margin_bottom)
-            if (lp.marginStart != ms || lp.bottomMargin != mb) {
-                lp.marginStart = ms
+            if (lp.marginStart != 0 || lp.bottomMargin != mb) {
+                lp.marginStart = 0
                 lp.bottomMargin = mb
                 binding.tvSeekHint.layoutParams = lp
             }
@@ -430,6 +437,7 @@ internal object PlayerUiMode {
             TypedValue.COMPLEX_UNIT_PX,
             scaledPxF(blbl.cat3399.R.dimen.player_title_text_size),
         )
+        binding.tvTitle.isSelected = true
 
         binding.tvOnline.setTextSize(
             TypedValue.COMPLEX_UNIT_PX,
@@ -441,9 +449,10 @@ internal object PlayerUiMode {
             scaledPxF(blbl.cat3399.R.dimen.player_clock_text_size),
         )
         (binding.tvClock.layoutParams as? MarginLayoutParams)?.let { lp ->
+            val mt = scaledPx(blbl.cat3399.R.dimen.player_clock_margin_end)
             val me = scaledPx(blbl.cat3399.R.dimen.player_clock_margin_end)
-            if (lp.topMargin != 0 || lp.marginEnd != me) {
-                lp.topMargin = 0
+            if (lp.topMargin != mt || lp.marginEnd != me) {
+                lp.topMargin = mt
                 lp.marginEnd = me
                 binding.tvClock.layoutParams = lp
             }

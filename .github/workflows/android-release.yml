@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "版本号，例如 0.1.30"
+        description: "版本号，例如 0.1.31"
         required: true
-        default: "0.1.30"
+        default: "0.1.31"
       mode:
         description: "verify 只验证；artifact 保存构建产物；publish 正式发布"
         type: choice

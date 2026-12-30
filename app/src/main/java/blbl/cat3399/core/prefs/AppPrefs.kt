@@ -663,6 +663,10 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_PLAYER_DEBUG, false)
         set(value) = prefs.edit().putBoolean(KEY_PLAYER_DEBUG, value).apply()
 
+    var appDebugOverlayEnabled: Boolean
+        get() = prefs.getBoolean(KEY_APP_DEBUG_OVERLAY, false)
+        set(value) = prefs.edit().putBoolean(KEY_APP_DEBUG_OVERLAY, value).apply()
+
     var playerDoubleBackToExit: Boolean
         get() = prefs.getBoolean(KEY_PLAYER_DOUBLE_BACK_TO_EXIT, true)
         set(value) = prefs.edit().putBoolean(KEY_PLAYER_DOUBLE_BACK_TO_EXIT, value).apply()
@@ -732,6 +736,14 @@ class AppPrefs(context: Context) {
     var playerPersistentBottomProgressEnabled: Boolean
         get() = prefs.getBoolean(KEY_PLAYER_PERSISTENT_BOTTOM_PROGRESS, false)
         set(value) = prefs.edit().putBoolean(KEY_PLAYER_PERSISTENT_BOTTOM_PROGRESS, value).apply()
+
+    var playerHighEnergyProgressEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PLAYER_HIGH_ENERGY_PROGRESS, true)
+        set(value) = prefs.edit().putBoolean(KEY_PLAYER_HIGH_ENERGY_PROGRESS, value).apply()
+
+    var watchLaterRelayEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WATCH_LATER_RELAY_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_WATCH_LATER_RELAY_ENABLED, value).apply()
 
     var playerPersistentClockEnabled: Boolean
         get() = prefs.getBoolean(KEY_PLAYER_PERSISTENT_CLOCK, false)
@@ -1126,10 +1138,13 @@ class AppPrefs(context: Context) {
         private const val KEY_MAIN_BACK_FOCUS_SCHEME = "main_back_focus_scheme"
         private const val KEY_VIDEO_CARD_LONG_PRESS_ACTION = "video_card_long_press_action"
         private const val KEY_PLAYER_DEBUG = "player_debug_enabled"
+        private const val KEY_APP_DEBUG_OVERLAY = "app_debug_overlay_enabled"
         private const val KEY_PLAYER_DOUBLE_BACK_TO_EXIT = "player_double_back_on_ended"
         private const val KEY_PLAYER_DOWN_KEY_OSD_FOCUS_TARGET = "player_down_key_osd_focus_target"
         private const val KEY_PLAYER_TOGGLE_PLAY_STATE_SHOW_OSD = "player_toggle_play_state_show_osd"
         private const val KEY_PLAYER_PERSISTENT_BOTTOM_PROGRESS = "player_persistent_bottom_progress"
+        private const val KEY_PLAYER_HIGH_ENERGY_PROGRESS = "player_high_energy_progress"
+        private const val KEY_WATCH_LATER_RELAY_ENABLED = "watch_later_relay_enabled"
         private const val KEY_PLAYER_PERSISTENT_CLOCK = "player_persistent_clock"
         private const val KEY_PLAYER_TOUCH_GESTURES_ENABLED = "player_touch_gestures_enabled"
         private const val KEY_PLAYER_VIDEOSHOT_PREVIEW_SIZE = "player_videoshot_preview_size"
@@ -1260,6 +1275,7 @@ class AppPrefs(context: Context) {
         const val PLAYER_PLAYBACK_MODE_EXIT = "exit"
         const val PLAYER_PLAYBACK_MODE_PAGE_LIST = "page_list"
         const val PLAYER_PLAYBACK_MODE_PARTS_LIST = "parts_list"
+        const val PLAYER_PLAYBACK_MODE_PARTS_LIST_THEN_PAGE_LIST = "parts_list_then_page_list"
         const val PLAYER_PLAYBACK_MODE_PARTS_LIST_THEN_RECOMMEND = "parts_list_then_recommend"
         const val PLAYER_PLAYBACK_MODE_RECOMMEND = "recommend"
 

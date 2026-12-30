@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 0.1.31 - 2026-12-30
+
+- 基于 [MyFaith/blbl next](https://github.com/MyFaith/blbl/commit/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8) 整合顶栏导航、焦点卡片、加载动效、详情页和播放控制栏。感谢 MyFaith 及原作者 cat3399。
+- 支持章节看点、弹幕高能曲线、合集或分 P 优先播放，空降倒数与撤销。稍后再看接力可在设置中开启，确认接力后退出播放会移除对应条目。
+- 保留 NewBiL 独立包名与签名、原图标、内置双内核、GitHub 更新、反馈和本地日志导出。社区空降和接力默认关闭，已设置的开关保持不变。
+
 ## 0.1.30 - 2026-12-30
 
 [下载 NewBiL v0.1.30](https://github.com/UTwelve/NewBiL/releases/download/v0.1.30/NewBiL-v0.1.30.apk) · [发布说明](https://github.com/UTwelve/NewBiL/releases/tag/v0.1.30)

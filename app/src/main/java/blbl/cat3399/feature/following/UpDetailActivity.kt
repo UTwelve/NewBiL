@@ -2,9 +2,11 @@ package blbl.cat3399.feature.following
 
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.ViewGroup
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
@@ -284,6 +286,8 @@ class UpDetailActivity : BaseActivity() {
         binding.tvFansCount.text = "-"
         binding.tvLikesCount.text = "-"
         binding.tvPlayCount.text = "-"
+        binding.tvIpLocation.text = ""
+        binding.tvIpLocation.isVisible = false
         val avatar = intent.getStringExtra(EXTRA_AVATAR)
         blbl.cat3399.core.image.ImageLoader.loadInto(binding.ivAvatar, blbl.cat3399.core.image.ImageUrl.avatar(avatar))
     }
@@ -591,6 +595,8 @@ class UpDetailActivity : BaseActivity() {
         binding.tvFansCount.text = "-"
         binding.tvLikesCount.text = "-"
         binding.tvPlayCount.text = "-"
+        binding.tvIpLocation.text = ""
+        binding.tvIpLocation.isVisible = false
         lifecycleScope.launch {
             val info =
                 try {
@@ -610,8 +616,28 @@ class UpDetailActivity : BaseActivity() {
                 blbl.cat3399.core.image.ImageLoader.loadInto(binding.ivAvatar, blbl.cat3399.core.image.ImageUrl.avatar(info.faceUrl))
                 isFollowed = info.isFollowed
                 updateFollowUi()
+                val accIp = info.ipLocation?.trim()?.takeIf { it.isNotBlank() }
+                if (accIp != null) {
+                    binding.tvIpLocation.text = if (accIp.startsWith("IP")) accIp else "IP属地：$accIp"
+                    binding.tvIpLocation.isVisible = true
+                }
             } else if (!loadedInitialInfo) {
                 binding.tvName.text = binding.tvName.text.takeIf { it.isNotBlank() } ?: "加载失败"
+            }
+
+            if (!binding.tvIpLocation.isVisible) {
+                val ipLoc =
+                    try {
+                        BiliApi.spaceIpLocation(mid)
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        AppLog.w("UpDetail", "spaceIpLocation failed mid=$mid", t)
+                        null
+                    }
+                if (token == headerRequestToken && !ipLoc.isNullOrBlank()) {
+                    binding.tvIpLocation.text = ipLoc
+                    binding.tvIpLocation.isVisible = true
+                }
             }
 
             val relation =
@@ -984,20 +1010,29 @@ class UpDetailActivity : BaseActivity() {
         binding.btnFollow.isEnabled = !followActionInFlight
         binding.btnFollow.text = if (isFollowed) "已关注" else "关注"
 
-        val bg =
+        val normalBg =
             if (isFollowed) {
-                ThemeColor.resolve(this, MaterialR.attr.colorSurface, R.color.blbl_surface)
+                Color.parseColor("#34343C")
             } else {
-                ThemeColor.resolve(this, R.attr.blblAccent, R.color.blbl_purple)
+                Color.parseColor("#3E3E48")
             }
-        val fg =
+        val normalFg =
             if (isFollowed) {
-                ThemeColor.resolve(this, android.R.attr.textColorSecondary, R.color.blbl_text_secondary)
+                Color.parseColor("#D8D8E0")
             } else {
-                ThemeColor.resolve(this, MaterialR.attr.colorOnSecondary, R.color.blbl_text)
+                Color.parseColor("#F5F5F7")
             }
-        binding.btnFollow.backgroundTintList = ColorStateList.valueOf(bg)
-        binding.btnFollow.setTextColor(fg)
+        val states =
+            arrayOf(
+                intArrayOf(android.R.attr.state_pressed),
+                intArrayOf(android.R.attr.state_focused),
+                intArrayOf(),
+            )
+        binding.btnFollow.backgroundTintList =
+            ColorStateList(states, intArrayOf(Color.parseColor("#D8D8DC"), Color.WHITE, normalBg))
+        binding.btnFollow.setTextColor(
+            ColorStateList(states, intArrayOf(Color.parseColor("#111113"), Color.parseColor("#111113"), normalFg)),
+        )
     }
 
     private fun focusGridAt(position: Int) {

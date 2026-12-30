@@ -52,7 +52,7 @@
         android:inflatedId="@+id/live_super_chat_overlay"
         android:layout="@layout/view_live_super_chat_overlay"
         app:layout_constraintStart_toStartOf="@id/player_view"
-        app:layout_constraintTop_toBottomOf="@id/barrier_live_super_chat_top" />
+        app:layout_constraintTop_toTopOf="parent" />
 
     <ViewStub
         android:id="@+id/player_touch_overlay_stub"
@@ -69,38 +69,34 @@
         android:id="@+id/buffering_overlay"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:background="@color/player_overlay_bg"
+        android:background="@drawable/bg_tv_loading_pill"
         android:clickable="false"
         android:focusable="false"
         android:gravity="center_horizontal"
         android:importantForAccessibility="no"
         android:orientation="vertical"
-        android:paddingHorizontal="@dimen/player_buffering_padding_h"
-        android:paddingVertical="@dimen/player_buffering_padding_v"
+        android:paddingHorizontal="22dp"
+        android:paddingVertical="14dp"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/player_view"
         app:layout_constraintEnd_toEndOf="@id/player_view"
         app:layout_constraintStart_toStartOf="@id/player_view"
         app:layout_constraintTop_toTopOf="@id/player_view">
 
-        <ProgressBar
+        <blbl.cat3399.core.ui.TvLoadingIndicatorView
             android:id="@+id/progress_buffering"
-            style="?android:attr/progressBarStyleLarge"
-            android:layout_width="@dimen/player_buffering_indicator_size"
-            android:layout_height="@dimen/player_buffering_indicator_size"
-            android:indeterminate="true"
-            android:indeterminateTint="?attr/colorOnSurface"
-            android:indeterminateTintMode="src_in" />
+            android:layout_width="56dp"
+            android:layout_height="26dp" />
 
         <TextView
             android:id="@+id/tv_buffering"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/player_buffering_text_margin_top"
+            android:layout_marginTop="6dp"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/player_loading"
-            android:textColor="?attr/colorOnSurface"
+            android:textColor="#F5F5F7"
             android:textSize="@dimen/player_buffering_text_size" />
     </LinearLayout>
 
@@ -109,12 +105,13 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_player_top_scrim"
-        android:paddingHorizontal="@dimen/player_top_bar_padding_h"
-        android:paddingVertical="@dimen/player_top_bar_padding_v"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="24dp"
+        android:paddingBottom="6dp"
         android:visibility="invisible"
+        app:layout_constraintBottom_toTopOf="@id/bottom_bar"
         app:layout_constraintEnd_toEndOf="@id/player_view"
-        app:layout_constraintStart_toStartOf="@id/player_view"
-        app:layout_constraintTop_toTopOf="parent">
+        app:layout_constraintStart_toStartOf="@id/player_view">
 
         <ImageButton
             android:id="@+id/btn_back"
@@ -126,6 +123,7 @@
             android:padding="@dimen/player_top_button_padding"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_back"
+            android:visibility="gone"
             app:tint="@color/player_button_tint"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
@@ -135,24 +133,141 @@
             android:id="@+id/title_row"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="@dimen/player_clock_margin_start"
+            android:layout_marginEnd="0dp"
             android:orientation="vertical"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@id/btn_settings"
             app:layout_constraintStart_toEndOf="@id/btn_back"
             app:layout_constraintTop_toTopOf="parent">
 
-            <TextView
-                android:id="@+id/tv_title"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/player_title_margin_start"
-                android:layout_marginEnd="@dimen/player_title_margin_end"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="@dimen/player_title_text_size"
-                android:gravity="center_vertical" />
+                android:gravity="bottom"
+                android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/card_up_quick"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_player_up_quick_card"
+                    android:focusable="false"
+                    android:focusableInTouchMode="false"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/player_up_quick_card_padding_h"
+                    android:paddingTop="@dimen/player_up_quick_card_padding_v"
+                    android:paddingEnd="@dimen/player_up_quick_card_padding_h"
+                    android:paddingBottom="@dimen/player_up_quick_card_padding_v"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/btn_up_quick_profile"
+                        android:layout_width="wrap_content"
+                        android:layout_height="@dimen/player_up_quick_chip_height"
+                        android:background="@drawable/bg_player_up_quick_chip"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:focusableInTouchMode="false"
+                        android:gravity="center_vertical"
+                        android:nextFocusRight="@id/btn_up_quick_follow"
+                        android:nextFocusUp="@id/btn_up_quick_profile"
+                        android:nextFocusDown="@id/seek_progress"
+                        android:orientation="horizontal"
+                        android:paddingStart="@dimen/player_up_quick_profile_padding_start"
+                        android:paddingEnd="@dimen/player_up_quick_profile_padding_end"
+                        android:stateListAnimator="@animator/blbl_focus_scale">
+
+                        <com.google.android.material.imageview.ShapeableImageView
+                            android:id="@+id/iv_up_quick_avatar"
+                            android:layout_width="@dimen/player_up_quick_avatar_size"
+                            android:layout_height="@dimen/player_up_quick_avatar_size"
+                            android:contentDescription="@string/player_up_quick_open_profile"
+                            android:src="@android:drawable/sym_def_app_icon"
+                            app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay_Blbl_Circular"
+                            app:strokeColor="#80FFFFFF"
+                            app:strokeWidth="1dp" />
+
+                        <TextView
+                            android:id="@+id/tv_up_quick_name"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/player_up_quick_name_margin_start"
+                            android:duplicateParentState="true"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:maxWidth="@dimen/player_up_quick_name_max_width"
+                            android:textColor="@color/blbl_detail_play_text_selector"
+                            android:textSize="@dimen/player_up_quick_name_text_size"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btn_up_quick_follow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="@dimen/player_up_quick_follow_height"
+                        android:layout_marginStart="@dimen/player_up_quick_card_gap"
+                        android:background="@drawable/bg_player_up_quick_follow"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:focusableInTouchMode="false"
+                        android:gravity="center"
+                        android:minWidth="@dimen/player_up_quick_follow_min_width"
+                        android:nextFocusLeft="@id/btn_up_quick_profile"
+                        android:nextFocusUp="@id/btn_up_quick_follow"
+                        android:nextFocusDown="@id/seek_progress"
+                        android:paddingStart="@dimen/player_up_quick_follow_padding_start"
+                        android:paddingEnd="@dimen/player_up_quick_follow_padding_end"
+                        android:stateListAnimator="@animator/blbl_focus_scale"
+                        android:text="@string/player_up_quick_follow"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="@dimen/player_up_quick_follow_text_size" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tv_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="0dp"
+                    android:layout_marginEnd="0dp"
+                    android:ellipsize="marquee"
+                    android:fadingEdgeLength="24dp"
+                    android:focusable="false"
+                    android:focusableInTouchMode="false"
+                    android:gravity="center_vertical"
+                    android:marqueeRepeatLimit="marquee_forever"
+                    android:requiresFadingEdge="horizontal"
+                    android:scrollHorizontally="true"
+                    android:shadowColor="#B3000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
+                    android:singleLine="true"
+                    android:textColor="#F5F5F7"
+                    android:textSize="@dimen/player_title_text_size"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/iv_player_cover"
+                android:layout_width="142dp"
+                android:layout_height="80dp"
+                android:layout_gravity="bottom"
+                android:layout_marginStart="16dp"
+                android:contentDescription="@null"
+                android:scaleType="centerCrop"
+                android:visibility="gone"
+                app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay_Blbl_Rounded"
+                app:strokeColor="#26FFFFFF"
+                app:strokeWidth="1dp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/ll_title_meta"
@@ -160,7 +275,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/player_title_meta_margin_top"
                 android:layout_marginStart="@dimen/player_title_margin_start"
-                android:layout_marginEnd="@dimen/player_title_margin_end"
+                android:layout_marginEnd="0dp"
                 android:paddingBottom="@dimen/player_title_meta_padding_bottom"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -178,7 +293,7 @@
                         android:layout_height="@dimen/video_card_stat_icon_size"
                         android:contentDescription="@string/app_name"
                         android:src="@drawable/ic_player_watching"
-                        app:tint="?android:attr/textColorSecondary" />
+                        app:tint="#D9FFFFFF" />
 
                     <TextView
                         android:id="@+id/tv_online"
@@ -187,8 +302,12 @@
                         android:layout_marginStart="4dp"
                         android:ellipsize="end"
                         android:maxLines="1"
+                        android:shadowColor="#B3000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="3"
                         android:text="-人正在观看"
-                        android:textColor="?android:attr/textColorSecondary"
+                        android:textColor="#D9FFFFFF"
                         android:textSize="@dimen/player_online_text_size" />
                 </LinearLayout>
 
@@ -196,7 +315,7 @@
                     android:id="@+id/ll_view_meta"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
+                    android:layout_marginStart="12dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -206,7 +325,7 @@
                         android:layout_height="@dimen/video_card_stat_icon_size"
                         android:contentDescription="@string/app_name"
                         android:src="@drawable/ic_stat_play"
-                        app:tint="?android:attr/textColorSecondary" />
+                        app:tint="#D9FFFFFF" />
 
                     <TextView
                         android:id="@+id/tv_view_count"
@@ -215,8 +334,12 @@
                         android:layout_marginStart="4dp"
                         android:ellipsize="end"
                         android:maxLines="1"
+                        android:shadowColor="#B3000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="3"
                         android:text="-"
-                        android:textColor="?android:attr/textColorSecondary"
+                        android:textColor="#D9FFFFFF"
                         android:textSize="@dimen/player_online_text_size" />
                 </LinearLayout>
 
@@ -224,32 +347,36 @@
                     android:id="@+id/tv_pubdate"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
+                    android:layout_marginStart="12dp"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:textColor="?android:attr/textColorSecondary"
+                    android:shadowColor="#B3000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
+                    android:textColor="#D9FFFFFF"
                     android:textSize="@dimen/player_online_text_size" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/tv_time"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:shadowColor="#B3000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
+                    android:textColor="#F0FFFFFF"
+                    android:textSize="@dimen/player_time_text_size" />
             </LinearLayout>
         </LinearLayout>
-
-        <TextClock
-            android:id="@+id/tv_clock"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="@dimen/player_clock_margin_end"
-            android:format12Hour="HH:mm"
-            android:format24Hour="HH:mm"
-            android:includeFontPadding="false"
-            android:shadowColor="#E6000000"
-            android:shadowDx="0"
-            android:shadowDy="2"
-            android:shadowRadius="4"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="@dimen/player_clock_text_size"
-            android:textStyle="bold"
-            app:layout_constraintBottom_toBottomOf="@id/btn_back"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toTopOf="@id/btn_back" />
 
         <ImageButton
             android:id="@+id/btn_settings"
@@ -263,130 +390,86 @@
             app:tint="@color/player_button_tint"
             android:visibility="gone"
             app:layout_constraintBottom_toBottomOf="@id/btn_back"
-            app:layout_constraintEnd_toStartOf="@id/tv_clock"
+            app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="@id/btn_back" />
     </androidx.constraintlayout.widget.ConstraintLayout>
 
-    <LinearLayout
-        android:id="@+id/card_up_quick"
+    <TextClock
+        android:id="@+id/tv_clock"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/player_up_quick_margin_start"
-        android:layout_marginTop="@dimen/player_up_quick_margin_top"
-        android:background="@drawable/bg_player_up_quick_card"
-        android:focusable="false"
-        android:focusableInTouchMode="false"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="@dimen/player_up_quick_card_padding_h"
-        android:paddingTop="@dimen/player_up_quick_card_padding_v"
-        android:paddingEnd="@dimen/player_up_quick_card_padding_h"
-        android:paddingBottom="@dimen/player_up_quick_card_padding_v"
+        android:layout_marginTop="18dp"
+        android:layout_marginEnd="24dp"
+        android:format12Hour="HH:mm"
+        android:format24Hour="HH:mm"
+        android:includeFontPadding="false"
+        android:shadowColor="#E6000000"
+        android:shadowDx="0"
+        android:shadowDy="2"
+        android:shadowRadius="4"
+        android:textColor="#F5F5F7"
+        android:textSize="@dimen/player_clock_text_size"
+        android:textStyle="bold"
         android:visibility="gone"
-        app:layout_constraintStart_toStartOf="@id/player_view"
-        app:layout_constraintTop_toBottomOf="@id/top_bar">
-
-        <LinearLayout
-            android:id="@+id/btn_up_quick_profile"
-            android:layout_width="wrap_content"
-            android:layout_height="@dimen/player_up_quick_chip_height"
-            android:background="@drawable/bg_player_up_quick_chip"
-            android:clickable="true"
-            android:focusable="true"
-            android:focusableInTouchMode="false"
-            android:gravity="center_vertical"
-            android:nextFocusRight="@id/btn_up_quick_follow"
-            android:nextFocusUp="@id/btn_up_quick_profile"
-            android:nextFocusDown="@id/seek_progress"
-            android:orientation="horizontal"
-            android:paddingStart="@dimen/player_up_quick_profile_padding_start"
-            android:paddingEnd="@dimen/player_up_quick_profile_padding_end"
-            android:stateListAnimator="@animator/blbl_focus_scale">
-
-            <com.google.android.material.imageview.ShapeableImageView
-                android:id="@+id/iv_up_quick_avatar"
-                android:layout_width="@dimen/player_up_quick_avatar_size"
-                android:layout_height="@dimen/player_up_quick_avatar_size"
-                android:contentDescription="@string/player_up_quick_open_profile"
-                android:src="@android:drawable/sym_def_app_icon"
-                app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay_Blbl_Circular"
-                app:strokeColor="#80FFFFFF"
-                app:strokeWidth="1dp" />
-
-            <TextView
-                android:id="@+id/tv_up_quick_name"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/player_up_quick_name_margin_start"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:maxWidth="@dimen/player_up_quick_name_max_width"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="@dimen/player_up_quick_name_text_size"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/btn_up_quick_follow"
-            android:layout_width="wrap_content"
-            android:layout_height="@dimen/player_up_quick_follow_height"
-            android:layout_marginStart="@dimen/player_up_quick_card_gap"
-            android:background="@drawable/bg_player_up_quick_follow"
-            android:clickable="true"
-            android:focusable="true"
-            android:focusableInTouchMode="false"
-            android:gravity="center"
-            android:minWidth="@dimen/player_up_quick_follow_min_width"
-            android:nextFocusLeft="@id/btn_up_quick_profile"
-            android:nextFocusUp="@id/btn_up_quick_follow"
-            android:nextFocusDown="@id/seek_progress"
-            android:paddingStart="@dimen/player_up_quick_follow_padding_start"
-            android:paddingEnd="@dimen/player_up_quick_follow_padding_end"
-            android:stateListAnimator="@animator/blbl_focus_scale"
-            android:text="@string/player_up_quick_follow"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="@dimen/player_up_quick_follow_text_size" />
-    </LinearLayout>
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/bottom_bar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_player_controls"
-        android:paddingTop="@dimen/player_bottom_bar_padding_v"
-        android:paddingBottom="@dimen/player_bottom_bar_padding_v"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:paddingHorizontal="28dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="14dp"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/player_view"
         app:layout_constraintEnd_toEndOf="@id/player_view"
         app:layout_constraintStart_toStartOf="@id/player_view">
 
+        <blbl.cat3399.feature.player.HighEnergyCurveView
+            android:id="@+id/high_energy_curve"
+            android:layout_width="0dp"
+            android:layout_height="26dp"
+            android:translationY="8dp"
+            android:visibility="gone"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
         <blbl.cat3399.feature.player.SegmentedSeekBar
             android:id="@+id/seek_progress"
             android:layout_width="0dp"
             android:layout_height="@dimen/player_seekbar_touch_height"
-            android:background="?attr/blblFocusBgRound"
-            android:layout_marginHorizontal="0dp"
-            android:layout_marginBottom="@dimen/player_seekbar_margin_bottom"
+            android:background="@drawable/bg_player_seekbar_focus"
+            android:layout_marginStart="-10dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="6dp"
             android:nextFocusUp="@id/btn_up_quick_profile"
-            android:paddingHorizontal="0dp"
+            android:paddingStart="10dp"
+            android:paddingLeft="10dp"
+            android:paddingEnd="10dp"
+            android:paddingRight="10dp"
             android:progressDrawable="@drawable/seekbar_player_progress"
             android:splitTrack="false"
             android:thumb="@drawable/seekbar_player_thumb"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
+            app:layout_constraintTop_toBottomOf="@id/high_energy_curve" />
 
         <LinearLayout
             android:id="@+id/controls_row"
             android:layout_width="0dp"
             android:layout_height="@dimen/player_controls_row_height"
             android:layout_marginStart="@dimen/player_controls_row_margin_start"
-            android:layout_marginEnd="@dimen/player_controls_row_margin_end"
+            android:layout_marginEnd="0dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="0dp"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toStartOf="@id/tv_time"
+            app:layout_constraintEnd_toStartOf="@id/tv_chapter_badge"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/seek_progress">
 
@@ -525,6 +608,32 @@
                 android:visibility="gone" />
 
             <ImageButton
+                android:id="@+id/btn_advanced"
+                android:layout_width="?attr/playerOsdButtonTargetSize"
+                android:layout_height="?attr/playerOsdButtonTargetSize"
+                android:layout_marginEnd="?attr/playerOsdGap"
+                android:background="?attr/blblFocusBgRound"
+                android:contentDescription="@string/app_name"
+                android:focusable="true"
+                android:padding="?attr/playerOsdPadSmall"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_settings"
+                app:tint="@color/player_button_tint" />
+
+            <ImageButton
+                android:id="@+id/btn_more_toggle"
+                android:layout_width="?attr/playerOsdButtonTargetSize"
+                android:layout_height="?attr/playerOsdButtonTargetSize"
+                android:layout_marginEnd="?attr/playerOsdGap"
+                android:background="?attr/blblFocusBgRound"
+                android:contentDescription="更多按钮"
+                android:focusable="true"
+                android:padding="?attr/playerOsdPadSmall"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_chevron_right"
+                app:tint="@color/player_button_tint" />
+
+            <ImageButton
                 android:id="@+id/btn_list_panel"
                 android:layout_width="?attr/playerOsdButtonTargetSize"
                 android:layout_height="?attr/playerOsdButtonTargetSize"
@@ -534,7 +643,8 @@
                 android:focusable="true"
                 android:padding="?attr/playerOsdPadSmall"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_chevron_down"
+                android:src="@drawable/ic_player_list"
+                android:visibility="gone"
                 app:tint="@color/player_button_tint" />
 
             <ImageButton
@@ -566,19 +676,6 @@
                 app:tint="@color/player_button_tint" />
 
             <ImageButton
-                android:id="@+id/btn_advanced"
-                android:layout_width="?attr/playerOsdButtonTargetSize"
-                android:layout_height="?attr/playerOsdButtonTargetSize"
-                android:layout_marginEnd="?attr/playerOsdGap"
-                android:background="?attr/blblFocusBgRound"
-                android:contentDescription="@string/app_name"
-                android:focusable="true"
-            android:padding="?attr/playerOsdPadSmall"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_settings"
-            app:tint="@color/player_button_tint" />
-
-            <ImageButton
                 android:id="@+id/btn_close_player"
                 android:layout_width="?attr/playerOsdButtonTargetSize"
                 android:layout_height="?attr/playerOsdButtonTargetSize"
@@ -593,14 +690,23 @@
         </LinearLayout>
 
         <TextView
-            android:id="@+id/tv_time"
+            android:id="@+id/tv_chapter_badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="@dimen/player_time_margin_end"
+            android:layout_marginStart="12dp"
+            android:background="@drawable/bg_player_chapter_pill"
+            android:clickable="true"
             android:ellipsize="end"
+            android:focusable="true"
+            android:gravity="center"
             android:maxLines="1"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="@dimen/player_time_text_size"
+            android:maxWidth="360dp"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="6dp"
+            android:textColor="@color/player_chapter_pill_text"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:visibility="gone"
             app:layout_constraintBottom_toBottomOf="@id/controls_row"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="@id/controls_row" />
@@ -629,14 +735,34 @@
         android:layout_height="wrap_content"
         android:background="@drawable/bg_player_controls"
         android:clickable="false"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:focusable="false"
         android:importantForAccessibility="no"
-        android:paddingTop="@dimen/player_bottom_bar_padding_v"
-        android:paddingBottom="@dimen/player_bottom_bar_padding_v"
+        android:paddingTop="8dp"
+        android:paddingBottom="16dp"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/player_view"
         app:layout_constraintEnd_toEndOf="@id/player_view"
         app:layout_constraintStart_toStartOf="@id/player_view">
+
+        <TextView
+            android:id="@+id/tv_seek_osd_time"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/player_seek_osd_margin_h"
+            android:layout_marginBottom="4dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:shadowColor="#B3000000"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="3"
+            android:textColor="#F0FFFFFF"
+            android:textSize="@dimen/player_time_text_size"
+            app:layout_constraintBottom_toTopOf="@id/progress_seek_osd"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
 
         <blbl.cat3399.feature.player.SegmentedProgressBar
             android:id="@+id/progress_seek_osd"
@@ -645,7 +771,6 @@
             android:layout_height="@dimen/player_seekbar_touch_height"
             android:layout_marginStart="@dimen/player_seek_osd_margin_h"
             android:layout_marginEnd="@dimen/player_seek_osd_margin_h"
-            android:layout_marginBottom="@dimen/player_seek_osd_time_margin_bottom"
             android:clickable="false"
             android:focusable="false"
             android:importantForAccessibility="no"
@@ -654,21 +779,28 @@
             android:progress="0"
             android:progressDrawable="@drawable/progress_player_seek_osd"
             android:secondaryProgress="0"
-            app:layout_constraintBottom_toTopOf="@id/tv_seek_osd_time"
+            app:layout_constraintBottom_toTopOf="@id/tv_seek_osd_chapter"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
+            app:layout_constraintTop_toBottomOf="@id/tv_seek_osd_time" />
 
         <TextView
-            android:id="@+id/tv_seek_osd_time"
+            android:id="@+id/tv_seek_osd_chapter"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/player_seek_osd_margin_h"
+            android:layout_marginTop="4dp"
             android:layout_marginEnd="@dimen/player_seek_osd_margin_h"
-            android:layout_marginBottom="@dimen/player_seek_osd_margin_bottom"
+            android:background="@drawable/bg_player_chapter_pill"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="@dimen/player_time_text_size"
+            android:maxWidth="360dp"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="5dp"
+            android:textColor="#F5F5F7"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:visibility="gone"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toBottomOf="@id/progress_seek_osd" />
@@ -709,7 +841,7 @@
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="@id/player_view"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/top_bar" />
+        app:layout_constraintTop_toTopOf="parent" />
 
     <androidx.constraintlayout.widget.Barrier
         android:id="@+id/barrier_live_super_chat_top"
@@ -717,24 +849,25 @@
         android:layout_height="wrap_content"
         app:barrierAllowsGoneWidgets="true"
         app:barrierDirection="bottom"
-        app:constraint_referenced_ids="top_bar,card_up_quick,tv_debug" />
+        app:constraint_referenced_ids="tv_debug" />
 
     <TextView
         android:id="@+id/tv_seek_hint"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/player_seek_hint_margin_start"
         android:layout_marginBottom="@dimen/player_seek_hint_margin_bottom"
-        android:background="@color/player_overlay_bg"
+        android:background="@drawable/bg_player_toast_pill"
         android:ellipsize="end"
+        android:gravity="center"
         android:maxLines="1"
         android:maxWidth="@dimen/player_seek_hint_max_width"
-        android:paddingHorizontal="@dimen/player_seek_hint_padding_h"
-        android:paddingVertical="@dimen/player_seek_hint_padding_v"
-        android:textColor="?attr/colorOnSurface"
+        android:paddingHorizontal="24dp"
+        android:paddingVertical="12dp"
+        android:textColor="#F5F5F7"
         android:textSize="@dimen/player_seek_hint_text_size"
         android:visibility="gone"
         app:layout_constraintBottom_toTopOf="@id/barrier_player_bottom_overlay_top"
+        app:layout_constraintEnd_toEndOf="@id/player_view"
         app:layout_constraintStart_toStartOf="@id/player_view" />
 
     <View

@@ -186,6 +186,16 @@ object SponsorBlockApi {
         )
     }
 
+    fun formatSubmitErrorForUser(result: SubmitResult): String = when (result.httpCode) {
+        400 -> "片段未通过校验，请检查时间范围和类型"
+        403 -> "当前无法提交该片段"
+        409 -> "已有相同标记，无需重复提交"
+        429 -> "提交过于频繁，请稍后再试"
+        in 500..599 -> "空降服务器暂时繁忙，请稍后再试"
+        0 -> "网络连接异常，请检查网络后重试"
+        else -> "提交失败，请稍后重试"
+    }
+
     private suspend fun querySkipSegments(bvid: String, cid: Long?, forceRefresh: Boolean): FetchResult {
         val primaryBaseUrl = BiliClient.prefs.playerAutoSkipServerBaseUrl
         val primary = querySkipSegmentsOnce(baseUrl = primaryBaseUrl, bvid = bvid, cid = cid, forceRefresh = forceRefresh)

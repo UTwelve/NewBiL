@@ -4,40 +4,40 @@
     <dimen name="splash_logo_height">186dp</dimen>
 
     <!-- Sidebar (baseline 1080p@1.5) -->
-    <dimen name="sidebar_width">77dp</dimen>
-    <dimen name="sidebar_user_size">48dp</dimen>
-    <dimen name="sidebar_user_margin_top">12dp</dimen>
-    <dimen name="sidebar_login_size">56dp</dimen>
-    <dimen name="sidebar_login_margin_top">12dp</dimen>
-    <dimen name="sidebar_login_text_size">16sp</dimen>
-    <dimen name="sidebar_nav_margin_top">16dp</dimen>
+    <dimen name="sidebar_width">86dp</dimen>
+    <dimen name="sidebar_user_size">44dp</dimen>
+    <dimen name="sidebar_user_margin_top">20dp</dimen>
+    <dimen name="sidebar_login_size">48dp</dimen>
+    <dimen name="sidebar_login_margin_top">20dp</dimen>
+    <dimen name="sidebar_login_text_size">14sp</dimen>
+    <dimen name="sidebar_nav_margin_top">20dp</dimen>
     <dimen name="sidebar_settings_size">44dp</dimen>
     <dimen name="sidebar_settings_padding">6dp</dimen>
-    <dimen name="sidebar_main_settings_size">34dp</dimen>
-    <dimen name="sidebar_main_settings_padding">4.5dp</dimen>
-    <dimen name="sidebar_settings_margin_bottom">12dp</dimen>
+    <dimen name="sidebar_main_settings_size">40dp</dimen>
+    <dimen name="sidebar_main_settings_padding">8dp</dimen>
+    <dimen name="sidebar_settings_margin_bottom">20dp</dimen>
 
     <!-- Sidebar nav item -->
-    <dimen name="sidebar_nav_card_margin_v">2dp</dimen>
-    <dimen name="sidebar_nav_card_margin_h">6dp</dimen>
+    <dimen name="sidebar_nav_card_margin_v">4dp</dimen>
+    <dimen name="sidebar_nav_card_margin_h">10dp</dimen>
     <dimen name="sidebar_nav_container_padding_v">8dp</dimen>
-    <dimen name="sidebar_nav_icon_size">32dp</dimen>
+    <dimen name="sidebar_nav_icon_size">24dp</dimen>
     <dimen name="sidebar_nav_label_margin_top">4dp</dimen>
-    <dimen name="sidebar_nav_label_text_size">14sp</dimen>
-    <dimen name="sidebar_nav_item_height_default">48dp</dimen>
-    <dimen name="sidebar_nav_item_height_selected">84dp</dimen>
-    <dimen name="sidebar_nav_item_height_labeled">72dp</dimen>
+    <dimen name="sidebar_nav_label_text_size">12sp</dimen>
+    <dimen name="sidebar_nav_item_height_default">44dp</dimen>
+    <dimen name="sidebar_nav_item_height_selected">68dp</dimen>
+    <dimen name="sidebar_nav_item_height_labeled">64dp</dimen>
 
     <!-- Video card -->
-    <dimen name="video_card_margin">8dp</dimen>
+    <dimen name="video_card_margin">10dp</dimen>
     <dimen name="video_card_text_margin">10dp</dimen>
     <dimen name="video_card_duration_text_size">14sp</dimen>
-    <dimen name="video_card_duration_padding_h">8dp</dimen>
+    <dimen name="video_card_duration_padding_h">7dp</dimen>
     <dimen name="video_card_duration_padding_v">3dp</dimen>
-    <dimen name="video_card_stat_icon_size">18dp</dimen>
+    <dimen name="video_card_stat_icon_size">16dp</dimen>
     <dimen name="video_card_stat_text_size">14sp</dimen>
-    <dimen name="video_card_title_text_size">18sp</dimen>
-    <dimen name="video_card_subtitle_text_size">14sp</dimen>
+    <dimen name="video_card_title_text_size">16sp</dimen>
+    <dimen name="video_card_subtitle_text_size">13sp</dimen>
     <dimen name="video_card_progress_bar_height">2.5dp</dimen>
     <dimen name="video_card_progress_bar_radius">1.2dp</dimen>
     <dimen name="video_card_action_button_height">56dp</dimen>
@@ -100,11 +100,11 @@
     <dimen name="focus_safe_padding_v">4dp</dimen>
 
     <!-- Settings: right-side focused rows need enough paint budget for focus scale. -->
-    <dimen name="settings_content_padding_h">20dp</dimen>
+    <dimen name="settings_content_padding_h">24dp</dimen>
     <dimen name="settings_content_padding_v">16dp</dimen>
     <dimen name="settings_right_content_padding_top">84dp</dimen>
     <dimen name="settings_entry_focus_margin_h">10dp</dimen>
-    <dimen name="settings_entry_margin_bottom">14dp</dimen>
+    <dimen name="settings_entry_margin_bottom">12dp</dimen>
 
     <dimen name="search_hot_margin_bottom">14dp</dimen>
     <dimen name="search_hot_padding_h">18dp</dimen>
@@ -113,28 +113,28 @@
     <dimen name="search_hot_icon_margin_end">12dp</dimen>
     <dimen name="search_hot_text_size">18sp</dimen>
 
-    <!-- Player: top/bottom controls -->
-    <dimen name="player_top_bar_padding_h">10dp</dimen>
+    <!-- Player: top/bottom controls (info bar docked above bottom controls) -->
+    <dimen name="player_top_bar_padding_h">28dp</dimen>
     <dimen name="player_top_bar_padding_v">2dp</dimen>
-    <dimen name="player_top_bar_padding_top_extra">14dp</dimen>
+    <dimen name="player_top_bar_padding_top_extra">0dp</dimen>
 
     <dimen name="player_top_button_size">50dp</dimen>
     <dimen name="player_top_button_padding">5dp</dimen>
 
-    <dimen name="player_title_margin_start">12dp</dimen>
+    <dimen name="player_title_margin_start">0dp</dimen>
     <dimen name="player_title_margin_end">12dp</dimen>
-    <dimen name="player_title_text_size">22sp</dimen>
+    <dimen name="player_title_text_size">30sp</dimen>
 
-    <dimen name="player_online_text_size">16sp</dimen>
+    <dimen name="player_online_text_size">18sp</dimen>
 
     <dimen name="player_clock_margin_start">14dp</dimen>
-    <dimen name="player_clock_margin_end">16dp</dimen>
+    <dimen name="player_clock_margin_end">28dp</dimen>
     <dimen name="player_clock_text_size">24sp</dimen>
 
-    <dimen name="player_title_meta_margin_top">4dp</dimen>
+    <dimen name="player_title_meta_margin_top">2dp</dimen>
     <dimen name="player_title_meta_padding_bottom">0dp</dimen>
 
-    <dimen name="player_bottom_bar_padding_v">8dp</dimen>
+    <dimen name="player_bottom_bar_padding_v">4dp</dimen>
     <!-- SeekBar touch target height matches the larger thumb so the icon can visually fill the bar. -->
     <dimen name="player_seekbar_touch_height">24dp</dimen>
     <!-- SeekBar thumb icon size; track thickness is handled separately below. -->
@@ -152,26 +152,26 @@
     <dimen name="player_seekbar_margin_bottom">2dp</dimen>
 
     <dimen name="player_controls_row_height">70dp</dimen>
-    <dimen name="player_controls_row_margin_start">16dp</dimen>
-    <dimen name="player_controls_row_margin_end">12dp</dimen>
+    <dimen name="player_controls_row_margin_start">0dp</dimen>
+    <dimen name="player_controls_row_margin_end">0dp</dimen>
 
     <dimen name="player_time_margin_end">12dp</dimen>
     <dimen name="player_time_text_size">22sp</dimen>
 
     <dimen name="player_seek_hint_margin_start">20dp</dimen>
     <dimen name="player_seek_hint_margin_bottom">20dp</dimen>
-    <dimen name="player_seek_hint_padding_h">14dp</dimen>
-    <dimen name="player_seek_hint_padding_v">10dp</dimen>
+    <dimen name="player_seek_hint_padding_h">24dp</dimen>
+    <dimen name="player_seek_hint_padding_v">12dp</dimen>
     <dimen name="player_seek_hint_text_size">22sp</dimen>
     <dimen name="player_seek_hint_max_width">900dp</dimen>
     <dimen name="player_touch_lock_button_size">48dp</dimen>
     <dimen name="player_touch_lock_button_padding">8dp</dimen>
     <dimen name="player_touch_lock_margin_start">18dp</dimen>
-    <dimen name="player_buffering_padding_h">20dp</dimen>
-    <dimen name="player_buffering_padding_v">16dp</dimen>
-    <dimen name="player_buffering_indicator_size">40dp</dimen>
+    <dimen name="player_buffering_padding_h">26dp</dimen>
+    <dimen name="player_buffering_padding_v">20dp</dimen>
+    <dimen name="player_buffering_indicator_size">36dp</dimen>
     <dimen name="player_buffering_text_margin_top">12dp</dimen>
-    <dimen name="player_buffering_text_size">20sp</dimen>
+    <dimen name="player_buffering_text_size">15sp</dimen>
 
     <dimen name="player_videoshot_preview_short_edge_small">80dp</dimen>
     <dimen name="player_videoshot_preview_short_edge_medium">120dp</dimen>
@@ -197,12 +197,12 @@
     <dimen name="player_comments_recycler_padding_h">6dp</dimen>
     <dimen name="player_comments_recycler_padding_v">6dp</dimen>
     <dimen name="player_side_panel_content_margin_top">8dp</dimen>
-    <dimen name="player_comments_content_margin_top">4dp</dimen>
+    <dimen name="player_comments_content_margin_top">8dp</dimen>
 
     <dimen name="player_comment_sort_label_text_size">14sp</dimen>
     <dimen name="player_comment_sort_chip_text_size">14sp</dimen>
-    <dimen name="player_comment_sort_chip_margin_start">10dp</dimen>
-    <dimen name="player_comment_sort_chip_padding_h">12dp</dimen>
+    <dimen name="player_comment_sort_chip_margin_start">12dp</dimen>
+    <dimen name="player_comment_sort_chip_padding_h">14dp</dimen>
     <dimen name="player_comment_sort_chip_padding_v">6dp</dimen>
 
     <dimen name="player_comments_hint_padding">16dp</dimen>
@@ -232,7 +232,7 @@
     <dimen name="player_info_shelf_card_margin">4dp</dimen>
 
     <!-- Player: comment panel item -->
-    <dimen name="player_comment_item_margin_bottom">4dp</dimen>
+    <dimen name="player_comment_item_margin_bottom">8dp</dimen>
     <dimen name="player_comment_item_corner_radius">8dp</dimen>
     <dimen name="player_comment_item_stroke_width">1dp</dimen>
     <dimen name="player_comment_item_padding">12dp</dimen>
@@ -272,10 +272,10 @@
     <dimen name="player_comment_meta_text_size">12sp</dimen>
 
     <!-- Player: settings panel item -->
-    <dimen name="player_setting_item_margin_bottom">4dp</dimen>
-    <dimen name="player_setting_item_corner_radius">8dp</dimen>
-    <dimen name="player_setting_item_stroke_width">1dp</dimen>
-    <dimen name="player_setting_item_padding">18dp</dimen>
+    <dimen name="player_setting_item_margin_bottom">8dp</dimen>
+    <dimen name="player_setting_item_corner_radius">12dp</dimen>
+    <dimen name="player_setting_item_stroke_width">0dp</dimen>
+    <dimen name="player_setting_item_padding">13dp</dimen>
     <dimen name="player_setting_item_title_text_size">18sp</dimen>
     <dimen name="player_setting_item_subtitle_text_size">15sp</dimen>
     <dimen name="player_setting_item_subtitle_margin_start">16dp</dimen>

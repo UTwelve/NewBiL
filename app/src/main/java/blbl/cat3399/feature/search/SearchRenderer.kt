@@ -413,7 +413,19 @@ class SearchRenderer internal constructor(
         }
 
         input.setOnClickListener { enterImeEditMode() }
+        fun applySearchBarFocusVisual(focused: Boolean) {
+            binding.cardSearchBar.setCardBackgroundColor(if (focused) 0xFFFFFFFF.toInt() else 0x16FFFFFF)
+            input.setTextColor(if (focused) 0xFF111113.toInt() else 0xFFF5F5F7.toInt())
+            input.setHintTextColor(if (focused) 0xFF666670.toInt() else 0xFFA1A1A6.toInt())
+        }
+        applySearchBarFocusVisual(input.hasFocus())
         input.setOnFocusChangeListener { _, hasFocus ->
+            applySearchBarFocusVisual(hasFocus)
+            binding.cardSearchBar.animate()
+                .scaleX(if (hasFocus) 1.015f else 1f)
+                .scaleY(if (hasFocus) 1.015f else 1f)
+                .setDuration(140L)
+                .start()
             if (hasFocus) return@setOnFocusChangeListener
             // Some devices may transiently move focus while IME is being shown; delay exit by one loop.
             input.postIfAlive(isAlive = { !released }) {
@@ -525,7 +537,7 @@ class SearchRenderer internal constructor(
 
         val tabLayout = binding.tabLayout
         tabLayout.postIfAlive(isAlive = { !released }) {
-            tabLayout.enableDpadTabFocus(selectOnFocus = false)
+            tabLayout.enableDpadTabFocus(selectOnFocusProvider = { BiliClient.prefs.tabSwitchFollowsFocus })
             val tabStrip = tabLayout.getChildAt(0) as? ViewGroup ?: return@postIfAlive
             for (i in 0 until tabStrip.childCount) {
                 tabStrip.getChildAt(i).setOnKeyListener { _, keyCode, event ->

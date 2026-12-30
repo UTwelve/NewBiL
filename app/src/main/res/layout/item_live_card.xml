@@ -6,17 +6,18 @@
     android:layout_margin="@dimen/video_card_margin"
     android:clickable="true"
     android:focusable="true"
-    android:stateListAnimator="@animator/blbl_focus_scale"
-    app:cardBackgroundColor="@android:color/transparent"
-    app:cardCornerRadius="10dp"
+    android:stateListAnimator="@animator/blbl_card_focus_scale"
+    app:cardBackgroundColor="@color/blbl_card_surface_selector"
+    app:cardCornerRadius="12dp"
     app:cardElevation="0dp"
     app:cardUseCompatPadding="false"
-    app:strokeColor="?attr/blblFocusStrokeColor"
-    app:strokeWidth="2dp">
+    app:rippleColor="@android:color/transparent"
+    app:strokeWidth="0dp">
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:duplicateParentState="true">
 
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/cl_cover"
@@ -31,7 +32,6 @@
                 android:id="@+id/iv_cover"
                 android:layout_width="0dp"
                 android:layout_height="0dp"
-                android:adjustViewBounds="true"
                 android:scaleType="centerCrop"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
@@ -43,7 +43,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                app:layout_constraintGuide_percent="0.8" />
+                app:layout_constraintGuide_percent="0.72" />
 
             <View
                 android:id="@+id/v_cover_fade"
@@ -60,13 +60,14 @@
                 android:id="@+id/tv_badge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_margin="@dimen/video_card_text_margin"
-                android:background="#CCFF3B30"
+                android:layout_margin="8dp"
+                android:background="@drawable/bg_badge_live"
                 android:paddingHorizontal="@dimen/video_card_duration_padding_h"
                 android:paddingVertical="@dimen/video_card_duration_padding_v"
                 android:text="LIVE"
                 android:textColor="@android:color/white"
                 android:textSize="@dimen/video_card_duration_text_size"
+                android:textStyle="bold"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent" />
 
@@ -74,10 +75,10 @@
                 android:id="@+id/ll_stats"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_margin="@dimen/video_card_text_margin"
+                android:layout_marginStart="10dp"
+                android:layout_marginBottom="8dp"
+                android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="@dimen/video_card_duration_padding_h"
-                android:paddingVertical="@dimen/video_card_duration_padding_v"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintStart_toStartOf="parent">
 
@@ -94,10 +95,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
-                    android:shadowColor="#CC000000"
+                    android:shadowColor="#B3000000"
                     android:shadowDx="0"
                     android:shadowDy="1"
-                    android:shadowRadius="2"
+                    android:shadowRadius="3"
                     android:textColor="@color/blbl_text_on_media"
                     android:textSize="@dimen/video_card_stat_text_size" />
             </LinearLayout>
@@ -108,11 +109,16 @@
             android:id="@+id/tv_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_margin="@dimen/video_card_text_margin"
+            android:layout_marginHorizontal="10dp"
+            android:layout_marginTop="10dp"
+            android:layout_marginBottom="3dp"
             android:ellipsize="end"
             android:lines="2"
             android:maxLines="2"
-            android:textColor="?attr/colorOnSurface"
+            android:lineSpacingExtra="2dp"
+            android:duplicateParentState="true"
+            android:textStyle="bold"
+            android:textColor="@color/blbl_card_primary_text_selector"
             android:textSize="@dimen/video_card_title_text_size"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
@@ -122,11 +128,13 @@
             android:id="@+id/tv_subtitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="@dimen/video_card_text_margin"
-            android:layout_marginBottom="@dimen/video_card_text_margin"
+            android:layout_marginHorizontal="10dp"
+            android:layout_marginTop="1dp"
+            android:layout_marginBottom="10dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="?android:attr/textColorSecondary"
+            android:duplicateParentState="true"
+            android:textColor="@color/blbl_card_secondary_text_selector"
             android:textSize="@dimen/video_card_subtitle_text_size"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"

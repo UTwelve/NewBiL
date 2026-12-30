@@ -1387,6 +1387,22 @@ class SettingsInteractionHandler(
                 renderer.refreshSection(entry.id)
             }
 
+            SettingId.AppDebugOverlayEnabled -> {
+                prefs.appDebugOverlayEnabled = !prefs.appDebugOverlayEnabled
+                activity.syncDebugOverlay()
+                renderer.refreshSection(entry.id)
+            }
+
+            SettingId.WatchLaterRelayEnabled -> {
+                prefs.watchLaterRelayEnabled = !prefs.watchLaterRelayEnabled
+                if (prefs.watchLaterRelayEnabled) {
+                    blbl.cat3399.feature.cast.WatchLaterRelayMonitor.startIfEnabled()
+                } else {
+                    blbl.cat3399.feature.cast.WatchLaterRelayMonitor.stop()
+                }
+                renderer.refreshSection(entry.id)
+            }
+
             SettingId.DynamicFollowingRecentUpdateDotEnabled -> {
                 prefs.dynamicFollowingRecentUpdateDotEnabled = !prefs.dynamicFollowingRecentUpdateDotEnabled
                 renderer.refreshSection(entry.id)
@@ -1435,6 +1451,11 @@ class SettingsInteractionHandler(
 
             SettingId.PlayerPersistentBottomProgressEnabled -> {
                 prefs.playerPersistentBottomProgressEnabled = !prefs.playerPersistentBottomProgressEnabled
+                renderer.refreshSection(entry.id)
+            }
+
+            SettingId.PlayerHighEnergyProgressEnabled -> {
+                prefs.playerHighEnergyProgressEnabled = !prefs.playerHighEnergyProgressEnabled
                 renderer.refreshSection(entry.id)
             }
 
@@ -1501,7 +1522,7 @@ class SettingsInteractionHandler(
             SettingId.Credits -> AppPopup.message(
                 context = activity,
                 title = entry.title,
-                message = "NewBiL 基于 cat3399 的 blbl 项目独立开发与维护。感谢原作者及所有贡献者。\n\n感谢 BilibiliSponsorBlock 社区和原作者 hanydd 提供空降助手支持，感谢 BBLL、PiliPlus、bilibili-API-collect、IjkPlayer 和 AndroidX Media3 等项目。",
+                message = "NewBiL 由 UTwelve 独立维护，基于 cat3399 的 blbl 和 MyFaith 的 next 分支。感谢原作者及所有贡献者。\n\n感谢 BilibiliSponsorBlock 社区和原作者 hanydd 提供空降助手支持，感谢 BBLL、PiliPlus、bilibili-API-collect、IjkPlayer 和 AndroidX Media3 等项目。",
                 positiveText = "关闭",
             )
             SettingId.PlayerKernelCheck -> Unit

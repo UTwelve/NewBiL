@@ -62,6 +62,7 @@ import blbl.cat3399.core.api.video.VideoPlayStream
 import blbl.cat3399.core.api.video.VideoSubtitle
 import blbl.cat3399.core.api.video.VideoTrackInfo
 import blbl.cat3399.core.api.video.VideoTrack
+import blbl.cat3399.core.api.video.VideoViewPoint
 import blbl.cat3399.core.api.SponsorBlockApi
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.model.DanmakuShield
@@ -144,6 +145,11 @@ class PlayerActivity : BaseActivity() {
     internal var autoSkipFetchJob: kotlinx.coroutines.Job? = null
     internal var autoSkipHintVisible: Boolean = false
     internal var autoSkipHintText: String? = null
+    internal var autoSkipUndoHintTimeoutJob: kotlinx.coroutines.Job? = null
+    internal var autoSkipUndoHintVisible: Boolean = false
+    internal var autoSkipUndoHintText: String? = null
+    internal var autoSkipUndoDeadlineElapsedMs: Long = 0L
+    internal var autoSkipUndoTargetMs: Long = -1L
     internal var autoNextHintVisible: Boolean = false
     internal var autoNextHintText: String? = null
     internal var autoNextAfterEndedArmed: Boolean = false
@@ -292,6 +298,11 @@ class PlayerActivity : BaseActivity() {
     internal var autoResumeCancelledByUser: Boolean = false
     internal var autoSkipToken: Int = 0
     internal var autoSkipSegments: List<SkipSegment> = emptyList()
+    internal var currentViewPoints: List<VideoViewPoint> = emptyList()
+    internal var currentViewPointsLoadedKey: String? = null
+    internal var currentHighEnergyValues: FloatArray? = null
+    internal var currentHighEnergyLoadedKey: String? = null
+    internal var highEnergyLoadJob: Job? = null
     internal val autoSkipHandledSegmentIds = HashSet<String>()
     internal var autoSkipPending: PendingAutoSkip? = null
     internal var autoNextPending: AutoNextTarget? = null
@@ -303,6 +314,8 @@ class PlayerActivity : BaseActivity() {
     internal var lastReportAtMs: Long = 0L
     internal var lastReportedProgressSec: Long = -1L
     internal var currentViewDurationMs: Long? = null
+    private var removeWatchLaterOnExitRequested: Boolean = false
+    private var removeWatchLaterAidOnExit: Long? = null
     private var exitCleanupRequested: Boolean = false
     private var exitCleanupReason: String? = null
     private var exitTraceStartAtMs: Long = 0L
@@ -704,6 +717,12 @@ class PlayerActivity : BaseActivity() {
         updateTopBarUi()
         resetBufferingOverlayState()
         binding.tvSeekHint.visibility = View.GONE
+        binding.tvSeekHint.setOnClickListener {
+            if (!tryRollbackAutoSkipOnBack()) {
+                tryRollbackAutoResumeOnBack()
+            }
+        }
+        binding.tvSeekHint.isClickable = false
         binding.btnBack.setOnClickListener { finish() }
         // Touch-only back button: keep click, but never allow DPAD focus.
         binding.btnBack.isFocusable = false
@@ -718,6 +737,8 @@ class PlayerActivity : BaseActivity() {
         val cidExtra = intent.getLongExtra(EXTRA_CID, -1L).takeIf { it > 0 }
         val epIdExtra = intent.getLongExtra(EXTRA_EP_ID, -1L).takeIf { it > 0 }
         val aidExtra = intent.getLongExtra(EXTRA_AID, -1L).takeIf { it > 0 }
+        removeWatchLaterOnExitRequested = intent.getBooleanExtra(EXTRA_REMOVE_WATCH_LATER_ON_EXIT, false)
+        removeWatchLaterAidOnExit = if (removeWatchLaterOnExitRequested) aidExtra else null
         val seasonIdExtra = intent.getLongExtra(EXTRA_SEASON_ID, -1L).takeIf { it > 0 }
         val startPositionMsExtra =
             intent.getLongExtra(EXTRA_START_POSITION_MS, -1L)
@@ -1590,19 +1611,20 @@ class PlayerActivity : BaseActivity() {
             KeyEvent.KEYCODE_BUTTON_B,
             -> {
                 val rolledBackAutoResume = tryRollbackAutoResumeOnBack()
+                val rolledBackAutoSkip = !rolledBackAutoResume && tryRollbackAutoSkipOnBack()
                 val cancelledAutoResume = !rolledBackAutoResume && autoResumeHintVisible
-                val cancelledAutoSkip = autoSkipHintVisible || autoSkipPending != null
+                val cancelledAutoSkip = !rolledBackAutoSkip && (autoSkipHintVisible || autoSkipPending != null)
                 // Only treat BACK as "cancel auto-next" when the user can actually see the hint.
                 // If we're deferring auto-next due to OSD/panels, BACK should close those first.
                 val cancelledAutoNext = autoNextHintVisible
                 if (cancelledAutoResume) cancelPendingAutoResume(reason = "back")
                 if (cancelledAutoSkip) cancelPendingAutoSkip(reason = "back", markIgnored = true)
                 if (cancelledAutoNext) cancelPendingAutoNext(reason = "back", markCancelledByUser = true)
-                if (rolledBackAutoResume || cancelledAutoResume || cancelledAutoSkip || cancelledAutoNext) {
+                if (rolledBackAutoResume || rolledBackAutoSkip || cancelledAutoResume || cancelledAutoSkip || cancelledAutoNext) {
                     finishOnBackKeyUp = false
                     exitTraceLog(
                         "back:down action=cancel_hint",
-                        "resume=${if (rolledBackAutoResume || cancelledAutoResume) 1 else 0} rollback=${if (rolledBackAutoResume) 1 else 0} skip=${if (cancelledAutoSkip) 1 else 0} next=${if (cancelledAutoNext) 1 else 0} osd=$osdMode sidePanel=${if (isSidePanelVisible()) 1 else 0}",
+                        "resume=${if (rolledBackAutoResume || cancelledAutoResume) 1 else 0} rollback=${if (rolledBackAutoResume) 1 else 0} skip=${if (rolledBackAutoSkip || cancelledAutoSkip) 1 else 0} skipRollback=${if (rolledBackAutoSkip) 1 else 0} next=${if (cancelledAutoNext) 1 else 0} osd=$osdMode sidePanel=${if (isSidePanelVisible()) 1 else 0}",
                     )
                     return true
                 }
@@ -1870,7 +1892,16 @@ class PlayerActivity : BaseActivity() {
         }
     }
 
+    private fun consumeRemoveWatchLaterOnExitIfNeeded() {
+        if (!removeWatchLaterOnExitRequested) return
+        val aid = removeWatchLaterAidOnExit ?: currentAid?.takeIf { it > 0L } ?: return
+        removeWatchLaterOnExitRequested = false
+        removeWatchLaterAidOnExit = null
+        blbl.cat3399.feature.cast.WatchLaterRelayMonitor.removeSingleWatchLaterInBackground(aid)
+    }
+
     override fun finish() {
+        consumeRemoveWatchLaterOnExitIfNeeded()
         exitTraceStart("finish()")
         exitTraceLog(
             "finish:call",
@@ -1891,6 +1922,7 @@ class PlayerActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
+        consumeRemoveWatchLaterOnExitIfNeeded()
         val t0 = SystemClock.elapsedRealtime()
         exitTraceDestroyAtMs = t0
         if (exitCleanupRequested || isFinishing || exitTraceStartAtMs > 0L) {
@@ -2048,6 +2080,13 @@ class PlayerActivity : BaseActivity() {
         binding.btnAdvanced.setOnClickListener {
             toggleSettingsPanel()
         }
+        binding.btnMoreToggle.setOnClickListener {
+            val expanded = (binding.btnMoreToggle.tag as? Boolean) == true
+            binding.btnMoreToggle.tag = !expanded
+            applyOsdButtonsVisibility()
+            setControlsVisible(true)
+            noteUserInteraction()
+        }
         binding.btnClosePlayer.setOnClickListener {
             binding.btnBack.performClick()
         }
@@ -2092,6 +2131,10 @@ class PlayerActivity : BaseActivity() {
             setControlsVisible(true)
         }
 
+        binding.tvChapterBadge.setOnClickListener {
+            showChaptersDialog()
+        }
+
         binding.btnSubtitle.setOnClickListener {
             val exo = (engine as? ExoPlayerEngine)?.exoPlayer
             if (exo == null) {
@@ -2129,7 +2172,8 @@ class PlayerActivity : BaseActivity() {
                         if (seekBar?.isPressed != true) {
                             keySeekPreviewPosMs = previewPos
                         }
-                        binding.tvTime.text = "${formatHms(previewPos)} / ${formatHms(duration)}"
+                        binding.tvTime.text = formatTimeWithChapter(previewPos, duration)
+                        updateHighEnergyProgressFraction(progress.toFloat() / SEEK_MAX.toFloat())
 
                         val hasVideoShot =
                             currentVideoShot != null &&
@@ -2174,7 +2218,7 @@ class PlayerActivity : BaseActivity() {
                     keySeekPreviewPosMs = null
                     keyScrubPendingSeekToMs = null
                     engine.seekTo(seekTo)
-                    binding.tvTime.text = "${formatHms(seekTo)} / ${formatHms(duration)}"
+                    binding.tvTime.text = formatTimeWithChapter(seekTo, duration)
                     requestDanmakuSegmentsForPosition(seekTo, immediate = true)
                     scrubbing = false
                     keyScrubEndJob?.cancel()
@@ -2383,7 +2427,8 @@ class PlayerActivity : BaseActivity() {
     }
 
     internal fun updateDanmakuButton() {
-        binding.btnDanmaku.imageTintList = null
+        binding.btnDanmaku.imageTintList =
+            ContextCompat.getColorStateList(this, blbl.cat3399.R.color.player_button_tint)
         binding.btnDanmaku.isSelected = session.danmaku.enabled
     }
 
@@ -2409,13 +2454,21 @@ class PlayerActivity : BaseActivity() {
 
         binding.btnSubtitle.isEnabled = true
         binding.btnSubtitle.alpha = 1.0f
-        val colorRes =
+        binding.btnSubtitle.imageTintList =
             if (session.subtitleEnabled) {
-                blbl.cat3399.R.color.blbl_blue
+                val activeNormal = ContextCompat.getColor(this, blbl.cat3399.R.color.blbl_blue)
+                val focusedTint = 0xFF111113.toInt()
+                android.content.res.ColorStateList(
+                    arrayOf(
+                        intArrayOf(android.R.attr.state_pressed),
+                        intArrayOf(android.R.attr.state_focused),
+                        intArrayOf(),
+                    ),
+                    intArrayOf(focusedTint, focusedTint, activeNormal),
+                )
             } else {
-                blbl.cat3399.R.color.player_button_tint
+                ContextCompat.getColorStateList(this, blbl.cat3399.R.color.player_button_tint)
             }
-        binding.btnSubtitle.imageTintList = ContextCompat.getColorStateList(this, colorRes)
     }
 
     internal fun toggleSubtitles(exo: ExoPlayer) {
@@ -3251,7 +3304,19 @@ class PlayerActivity : BaseActivity() {
     ): List<SubtitleItem> {
         trace?.log("subtitle:videoPlayerInfo:start")
         val playerInfo = runCatching { BiliApi.videoPlayerInfo(bvid = bvid, cid = cid) }.getOrNull()
-        trace?.log("subtitle:videoPlayerInfo:done", "ok=${playerInfo != null}")
+        trace?.log("subtitle:videoPlayerInfo:done", "ok=${playerInfo != null} viewPoints=${playerInfo?.viewPoints?.size ?: 0}")
+        if (bvid == currentBvid && cid == currentCid) {
+            currentViewPoints = playerInfo?.viewPoints.orEmpty()
+            currentViewPointsLoadedKey = "$bvid:$cid"
+            autoSkipMarkersDirty = true
+            val durationMs = player?.duration?.takeIf { it > 0 } ?: currentViewDurationMs ?: 0L
+            if (durationMs > 0L) {
+                maybeUpdateAutoSkipSegmentMarkers(durationMs = durationMs)
+            }
+            if (isSettingsPanelVisible() && settingsPanelMenu == PlayerSettingsMenu.ROOT) {
+                refreshSettingsPanel()
+            }
+        }
         val playerSubtitles = playerInfo?.subtitles.orEmpty()
         if (playerSubtitles.isEmpty()) {
             val safeAid = aid?.takeIf { it > 0L } ?: detail.aid?.takeIf { it > 0L }
@@ -3705,6 +3770,7 @@ class PlayerActivity : BaseActivity() {
         const val EXTRA_START_POSITION_MS = "start_position_ms"
         const val EXTRA_PLAYLIST_TOKEN = "playlist_token"
         const val EXTRA_PLAYLIST_INDEX = "playlist_index"
+        const val EXTRA_REMOVE_WATCH_LATER_ON_EXIT = "remove_watch_later_on_exit"
         internal const val EXTRA_ENGINE_SWITCH_RESUME_POSITION_MS = "engine_switch_resume_position_ms"
         internal const val EXTRA_ENGINE_SWITCH_RESUME_PLAY_WHEN_READY = "engine_switch_resume_play_when_ready"
         internal const val EXTRA_ENGINE_SWITCH_SESSION_JSON = "engine_switch_session_json"
@@ -3738,8 +3804,9 @@ class PlayerActivity : BaseActivity() {
         internal const val AUTO_NEXT_TITLE_MAX_CHARS = 18
         internal const val SEEK_OSD_HIDE_DELAY_MS = 1_500L
         internal const val VIDEOSHOT_PREVIEW_HIDE_AFTER_SEEK_MS = 500L
-        internal const val AUTO_SKIP_START_WINDOW_MS = 1_000L
-        internal const val AUTO_SKIP_DELAY_MS = 2_000L
+        internal const val AUTO_SKIP_START_WINDOW_MS = 3_000L
+        internal const val AUTO_SKIP_DELAY_MS = 3_000L
+        internal const val AUTO_SKIP_UNDO_WINDOW_MS = 5_000L
         internal const val AUTO_RESUME_BACK_RESTART_WINDOW_MS = 3_000L
         internal const val KEY_STEP_SEEK_COMMIT_DELAY_MS = 450L
         internal const val KEY_SCRUB_END_DELAY_MS = 800L

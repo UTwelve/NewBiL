@@ -1,6 +1,15 @@
 # NewBiL
 
-NewBiL 是一款面向电视、平板和车机的第三方 Android 视频客户端，支持触摸和遥控操作，兼容 Android 5.0 及以上版本。项目由 UTwelve 基于 [cat3399/blbl](https://github.com/cat3399/blbl) 独立维护，不代表原作者或官方平台。
+[最新正式版](https://github.com/UTwelve/NewBiL/releases/latest) · [更新记录](./CHANGELOG.md) · [问题反馈](https://github.com/UTwelve/NewBiL/issues)
+
+NewBiL 是面向电视、平板和车机的第三方 Android 视频客户端，支持触摸与遥控，兼容 Android 5.0 及以上版本。项目起源于 [cat3399/blbl](https://github.com/cat3399/blbl)，自 0.1.31 起以 [MyFaith/blbl 的 next 分支](https://github.com/MyFaith/blbl/tree/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8) 为界面和播放体验的开发基线，由 UTwelve 独立维护，不代表上游作者或平台。
+
+## 在大屏上使用
+
+- **浏览**：深炭灰顶栏、分段标签和高对比焦点卡片，支持触摸与方向键；长标题在聚焦时滚动显示。
+- **播放**：按章节跳转、查看弹幕高能曲线，或选择合集 / 分 P 优先连播。章节和热度取决于视频提供的数据。
+- **稍后再看接力**：可在设置中开启（默认关）。同账号在手机加入新视频后，大屏会显示接力提示；确认接力后，退出播放会从稍后再看移除该条目。这不是系统投屏。
+- **NewBiL 的保留项**：独立签名及升级通道、原有图标、四架构内置播放器、本地日志导出，以及可自行选择的空降助手服务。
 
 NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](https://github.com/UTwelve/NewBiL/releases/tag/v0.1.29) 同时安装。两者不共享登录状态和本地设置。
 
@@ -11,6 +20,8 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 - 请通过 [GitHub Issues](https://github.com/UTwelve/NewBiL/issues) 反馈问题，并提供版本、设备型号、系统版本、复现步骤和预期结果。**Issues 对所有人公开，请勿提交登录信息、二维码、备份文件或完整日志。** 诊断日志需手动导出，分享前请检查并移除个人信息。
 
 ## 界面预览
+
+以下八张图片引自 [MyFaith/blbl v0.3.2 对应的界面预览](https://github.com/MyFaith/blbl/tree/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8/example-pic)，用于说明共同的界面设计，并非 NewBiL 真机截图。账号、设置、更新及后续新增功能以 NewBiL 实际版本为准。
 
 **推荐页**
 ![推荐页](./example-pic/推荐页.png)
@@ -38,7 +49,7 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 
 ## 功能概览
 
-- 侧边栏导航：搜索 / 推荐 / 分类 / 动态 / 直播 / 我的
+- 顶部导航：推荐 / 分类 / 动态 / 直播 / 自定义 / 我的，右侧提供搜索与设置
 - 扫码登录入口
 - 视频播放：内置 ExoPlayer 和 IjkPlayer，支持分辨率、编码、倍速、字幕及弹幕等设置。IjkPlayer 无法加载时可使用 ExoPlayer。
 - 在「设置 → 播放设置 → 自动跳过片段（空降助手）」开启社区跳过功能（默认关闭）。开启后会将视频 BV 号和分 P 编号发送至[空降助手](https://bsb.prts.cc)查询标记，不附带平台登录 Cookie。默认主站连接失败或出现服务端错误时才尝试[第二主站](https://bsb.prts.cc/mirrors)，自定义服务器不会自动切换。感谢 [BilibiliSponsorBlock 社区](https://github.com/BilibiliSponsorBlock/server)和[原项目作者 hanydd](https://github.com/hanydd/BilibiliSponsorBlock)。
@@ -65,7 +76,7 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 本地正式构建启用 R8 和资源压缩。将自己的签名库放在 `keystore/release.keystore`，通过环境变量配置下方的两项密码和密钥别名。不要提交签名库或密码。
 
 ```
-./gradlew :app:assembleRelease -PversionName=0.1.30 -PversionCode=2
+./gradlew :app:assembleRelease -PversionName=0.1.31 -PversionCode=5
 ```
 
 ## GitHub Actions
@@ -87,7 +98,7 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 
 ## 感谢
 
-- 感谢 cat3399 和原项目贡献者，以及参与测试和反馈的用户。
+- 感谢 MyFaith 提供界面、播放体验和截图参考，感谢 cat3399 和原项目贡献者，以及参与测试和反馈的用户。
 - [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect) 的接口资料、[BBLL](https://github.com/xiaye13579/BBLL) 的页面设计与交互思路，以及 [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus) 等客户端的实现参考。
 - [AndroidX Media3](https://github.com/androidx/media)、[IjkPlayer](https://github.com/bilibili/ijkplayer)、[debugly 的移植版本](https://github.com/debugly/ijkplayer) 和 [FFmpeg](https://ffmpeg.org/) 等播放器项目。
 

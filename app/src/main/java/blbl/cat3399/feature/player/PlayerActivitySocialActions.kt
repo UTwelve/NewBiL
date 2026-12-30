@@ -29,15 +29,23 @@ internal fun PlayerActivity.applyOsdButtonsVisibility() {
     binding.btnSubtitle.visibility = if (subtitleSupported && enabled.contains(AppPrefs.PLAYER_OSD_BTN_SUBTITLE)) View.VISIBLE else View.GONE
     binding.btnDanmaku.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_DANMAKU)) View.VISIBLE else View.GONE
     binding.btnComments.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_COMMENTS)) View.VISIBLE else View.GONE
-    binding.btnDetail.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_DETAIL)) View.VISIBLE else View.GONE
-    binding.btnUp.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_UP)) View.VISIBLE else View.GONE
+    val moreExpanded = (binding.btnMoreToggle.tag as? Boolean) == true
+    val allowListPanel = enabled.contains(AppPrefs.PLAYER_OSD_BTN_LIST_PANEL)
+    val allowDetail = enabled.contains(AppPrefs.PLAYER_OSD_BTN_DETAIL)
+    val allowSponsorSubmit = enabled.contains(AppPrefs.PLAYER_OSD_BTN_SPONSOR_SUBMIT)
+    val hasSecondaryButtons = allowListPanel || allowDetail || allowSponsorSubmit
+
+    binding.btnMoreToggle.visibility = if (hasSecondaryButtons) View.VISIBLE else View.GONE
+    binding.btnMoreToggle.setImageResource(if (moreExpanded) R.drawable.ic_chevron_left else R.drawable.ic_chevron_right)
+    binding.btnListPanel.visibility = if (moreExpanded && allowListPanel) View.VISIBLE else View.GONE
+    binding.btnDetail.visibility = if (moreExpanded && allowDetail) View.VISIBLE else View.GONE
+    binding.btnSponsorSubmit.visibility = if (moreExpanded && allowSponsorSubmit) View.VISIBLE else View.GONE
+    binding.btnUp.visibility = View.GONE
     binding.btnLike.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_LIKE)) View.VISIBLE else View.GONE
     binding.btnCoin.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_COIN)) View.VISIBLE else View.GONE
     binding.btnFav.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_FAV)) View.VISIBLE else View.GONE
-    binding.btnListPanel.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_LIST_PANEL)) View.VISIBLE else View.GONE
-    binding.btnSponsorSubmit.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_SPONSOR_SUBMIT)) View.VISIBLE else View.GONE
     binding.btnAdvanced.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_ADVANCED)) View.VISIBLE else View.GONE
-    binding.btnClosePlayer.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_CLOSE_PLAYER)) View.VISIBLE else View.GONE
+    binding.btnClosePlayer.visibility = View.GONE
     if (binding.btnLike.visibility != View.VISIBLE) cancelLikeButtonHoldGesture(resetTriggered = true)
 
     updateActionButtonsUi()
@@ -57,26 +65,32 @@ internal fun PlayerActivity.updateActionButtonsUi() {
     updatePlayerInfoActionUi()
 }
 
+private fun PlayerActivity.socialActionIconTint(active: Boolean): android.content.res.ColorStateList {
+    val normalColor = ContextCompat.getColor(this, if (active) R.color.blbl_blue else R.color.blbl_text)
+    val focusedColor = 0xFF111113.toInt()
+    val states =
+        arrayOf(
+            intArrayOf(android.R.attr.state_pressed),
+            intArrayOf(android.R.attr.state_focused),
+            intArrayOf(),
+        )
+    return android.content.res.ColorStateList(states, intArrayOf(focusedColor, focusedColor, normalColor))
+}
+
 internal fun PlayerActivity.updateLikeButtonUi() {
-    val active = actionLiked
-    val colorRes = if (active) R.color.blbl_blue else R.color.blbl_text
-    binding.btnLike.imageTintList = ContextCompat.getColorStateList(this, colorRes)
+    binding.btnLike.imageTintList = socialActionIconTint(actionLiked)
     binding.btnLike.isEnabled = true
     binding.btnLike.alpha = 1.0f
 }
 
 internal fun PlayerActivity.updateCoinButtonUi() {
-    val active = actionCoinCount > 0
-    val colorRes = if (active) R.color.blbl_blue else R.color.blbl_text
-    binding.btnCoin.imageTintList = ContextCompat.getColorStateList(this, colorRes)
+    binding.btnCoin.imageTintList = socialActionIconTint(actionCoinCount > 0)
     binding.btnCoin.isEnabled = true
     binding.btnCoin.alpha = 1.0f
 }
 
 internal fun PlayerActivity.updateFavButtonUi() {
-    val active = actionFavored
-    val colorRes = if (active) R.color.blbl_blue else R.color.blbl_text
-    binding.btnFav.imageTintList = ContextCompat.getColorStateList(this, colorRes)
+    binding.btnFav.imageTintList = socialActionIconTint(actionFavored)
     binding.btnFav.isEnabled = true
     binding.btnFav.alpha = 1.0f
 }
@@ -368,6 +382,7 @@ internal fun PlayerActivity.updatePlaylistControls() {
     val prevEnabled =
         when (playbackMode) {
             AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST -> hasControlContext(PlayerVideoListKind.PARTS)
+            AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST_THEN_PAGE_LIST,
             AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST_THEN_RECOMMEND ->
                 hasControlContext(PlayerVideoListKind.PARTS) || hasControlContext(PlayerVideoListKind.PAGE)
             else -> hasControlContext(PlayerVideoListKind.PAGE)
@@ -376,6 +391,8 @@ internal fun PlayerActivity.updatePlaylistControls() {
         when (playbackMode) {
             AppPrefs.PLAYER_PLAYBACK_MODE_RECOMMEND -> hasControlContext(PlayerVideoListKind.RECOMMEND)
             AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST -> hasControlContext(PlayerVideoListKind.PARTS)
+            AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST_THEN_PAGE_LIST ->
+                hasControlContext(PlayerVideoListKind.PARTS) || hasControlContext(PlayerVideoListKind.PAGE)
             AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST_THEN_RECOMMEND ->
                 hasControlContext(PlayerVideoListKind.PARTS) || hasControlContext(PlayerVideoListKind.RECOMMEND)
             AppPrefs.PLAYER_PLAYBACK_MODE_PAGE_LIST -> hasControlContext(PlayerVideoListKind.PAGE)
@@ -505,6 +522,7 @@ internal fun PlayerActivity.playRecommendedNext(userInitiated: Boolean) {
 internal fun PlayerActivity.playNextByPlaybackMode(userInitiated: Boolean) {
     when (resolvedPlaybackMode()) {
         AppPrefs.PLAYER_PLAYBACK_MODE_RECOMMEND -> playRecommendedNext(userInitiated = userInitiated)
+        AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST_THEN_PAGE_LIST -> playPartsNextThenPageList(userInitiated = userInitiated)
         AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST_THEN_RECOMMEND -> playPartsNextThenRecommended(userInitiated = userInitiated)
         AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST -> playPartsNext(userInitiated = userInitiated)
         AppPrefs.PLAYER_PLAYBACK_MODE_PAGE_LIST -> playNext(userInitiated = userInitiated)
@@ -522,6 +540,7 @@ internal fun PlayerActivity.playNextByPlaybackMode(userInitiated: Boolean) {
 internal fun PlayerActivity.playPrevByPlaybackMode(userInitiated: Boolean) {
     when (resolvedPlaybackMode()) {
         AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST -> playPartsPrev(userInitiated = userInitiated)
+        AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST_THEN_PAGE_LIST,
         AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST_THEN_RECOMMEND ->
             if (partsListItems.isNotEmpty() && partsListIndex in partsListItems.indices) {
                 playPartsPrev(userInitiated = userInitiated)
@@ -588,6 +607,28 @@ internal fun PlayerActivity.playPartsNext(userInitiated: Boolean) {
         if (userInitiated) AppToast.show(this, "无下一个视频，已退出播放器")
         finish()
     }
+}
+
+internal fun PlayerActivity.playPartsNextThenPageList(userInitiated: Boolean) {
+    val list = partsListItems
+    if (list.isNotEmpty() && partsListIndex in list.indices) {
+        val next = partsListIndex + 1
+        if (next in list.indices) {
+            playPartsListIndex(next, showTitleHint = userInitiated)
+            return
+        }
+        if (hasMorePlaylistItems(PlayerVideoListKind.PARTS)) {
+            ensurePlaylistIndexLoaded(kind = PlayerVideoListKind.PARTS, index = next) { available ->
+                if (available) {
+                    playPartsListIndex(next, showTitleHint = userInitiated)
+                } else {
+                    playNext(userInitiated = userInitiated)
+                }
+            }
+            return
+        }
+    }
+    playNext(userInitiated = userInitiated)
 }
 
 internal fun PlayerActivity.playPartsNextThenRecommended(userInitiated: Boolean) {

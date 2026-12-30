@@ -64,6 +64,8 @@ internal fun PlayerActivity.resetPlayerInfoPanelState() {
     currentPlayerCoinCount = null
     currentPlayerFavCount = null
     playerInfoShelfUsesRecommendFallback = false
+    binding.ivPlayerCover.setImageDrawable(null)
+    binding.ivPlayerCover.visibility = View.GONE
     refreshPlayerInfoPanelContent()
 }
 
@@ -76,6 +78,14 @@ internal fun PlayerActivity.applyPlayerInfoVideoDetail(detail: VideoDetail) {
     currentPlayerLikeCount = detail.stat.like
     currentPlayerCoinCount = detail.stat.coin
     currentPlayerFavCount = detail.stat.favorite
+    val coverUrl = detail.coverUrl?.trim()?.takeIf { it.isNotBlank() }
+    if (coverUrl != null) {
+        binding.ivPlayerCover.visibility = View.VISIBLE
+        ImageLoader.loadInto(binding.ivPlayerCover, ImageUrl.cover(coverUrl))
+    } else {
+        binding.ivPlayerCover.setImageDrawable(null)
+        binding.ivPlayerCover.visibility = View.GONE
+    }
     refreshPlayerInfoPanelContent()
 }
 
@@ -110,6 +120,7 @@ internal fun PlayerActivity.refreshPlayerInfoPanelContent() {
     binding.tvPlayerInfoStats.visibility = if (stats.isEmpty()) View.GONE else View.VISIBLE
 
     binding.tvPlayerInfoDesc.text = currentPlayerDesc ?: getString(R.string.player_info_desc_empty)
+    binding.tabPlayerInfoIntro.isSelected = true
     binding.tabPlayerInfoComments.text =
         currentPlayerCommentCount?.let { "评论 ${Format.count(it)}" } ?: getString(R.string.player_btn_comments)
 

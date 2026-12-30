@@ -7,6 +7,7 @@ import androidx.recyclerview.widget.RecyclerView
 import blbl.cat3399.core.image.ImageLoader
 import blbl.cat3399.core.image.ImageUrl
 import blbl.cat3399.core.model.LiveAreaParent
+import blbl.cat3399.core.ui.CardMotionEffects
 import blbl.cat3399.core.ui.cloneInUserScale
 import blbl.cat3399.databinding.ItemLiveAreaBinding
 
@@ -44,9 +45,26 @@ class LiveAreaAdapter(
 
     override fun onBindViewHolder(holder: Vh, position: Int) = holder.bind(items[position], onClick)
 
+    override fun onViewDetachedFromWindow(holder: Vh) {
+        holder.resetCoverMotion()
+        super.onViewDetachedFromWindow(holder)
+    }
+
+    override fun onViewRecycled(holder: Vh) {
+        holder.resetCoverMotion()
+        super.onViewRecycled(holder)
+    }
+
     override fun getItemCount(): Int = items.size
 
     class Vh(private val binding: ItemLiveAreaBinding) : RecyclerView.ViewHolder(binding.root) {
+        init {
+            CardMotionEffects.bindFocusCoverMotion(binding.root, binding.ivCover, enableZoom = false)
+        }
+
+        fun resetCoverMotion() {
+            CardMotionEffects.resetFocusCoverMotion(binding.ivCover)
+        }
         fun bind(item: LiveAreaParent.Child, onClick: (position: Int, area: LiveAreaParent.Child) -> Unit) {
             binding.tvTitle.text = item.name
             binding.tvBadge.visibility = if (item.hot) View.VISIBLE else View.GONE

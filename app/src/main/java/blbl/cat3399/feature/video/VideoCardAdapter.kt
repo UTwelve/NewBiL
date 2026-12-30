@@ -1,5 +1,6 @@
 package blbl.cat3399.feature.video
 
+import android.text.TextUtils
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -12,6 +13,7 @@ import blbl.cat3399.R
 import blbl.cat3399.core.image.ImageLoader
 import blbl.cat3399.core.image.ImageUrl
 import blbl.cat3399.core.model.VideoCard
+import blbl.cat3399.core.ui.CardMotionEffects
 import blbl.cat3399.core.ui.DpadItemKeyHandler
 import blbl.cat3399.core.ui.cloneInUserScale
 import blbl.cat3399.core.ui.setDpadItemKeyHandler
@@ -122,6 +124,16 @@ class VideoCardAdapter(
             overlayUi = currentOverlayUi(item, position),
             actionDelegate = actionDelegate,
         )
+    }
+
+    override fun onViewDetachedFromWindow(holder: Vh) {
+        holder.resetCoverMotion()
+        super.onViewDetachedFromWindow(holder)
+    }
+
+    override fun onViewRecycled(holder: Vh) {
+        holder.resetCoverMotion()
+        super.onViewRecycled(holder)
     }
 
     override fun getItemCount(): Int = items.size
@@ -281,10 +293,53 @@ class VideoCardAdapter(
         private val onOverlayActionSelect: (Int) -> Unit,
         private val isOverlayExpanded: (VideoCard) -> Boolean,
     ) : RecyclerView.ViewHolder(binding.root) {
+    private var boundItem: VideoCard? = null
         private var pointerDownForLongClick: Boolean = false
+        private val marqueeStartRunnable = Runnable {
+            if (binding.root.hasFocus()) {
+                binding.tvTitle.ellipsize = TextUtils.TruncateAt.MARQUEE
+                binding.tvTitle.isSelected = true
+            }
+        }
 
         init {
             applyFixedSizing()
+            binding.root.setOnClickListener {
+                val item = boundItem ?: return@setOnClickListener
+                val pos = bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION } ?: return@setOnClickListener
+                onItemClick(item, pos, binding.root.isFocused)
+            }
+            binding.root.setOnLongClickListener {
+                val item = boundItem ?: return@setOnLongClickListener false
+                val pos = bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION } ?: return@setOnLongClickListener false
+                onItemLongClick(item, pos, pointerDownForLongClick)
+            }
+            binding.root.setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> pointerDownForLongClick = true
+                    MotionEvent.ACTION_UP,
+                    MotionEvent.ACTION_CANCEL,
+                    -> pointerDownForLongClick = false
+                }
+                false
+            }
+            binding.root.onFocusChangeListener =
+                View.OnFocusChangeListener { _, hasFocus ->
+                    scheduleTitleMarquee(hasFocus)
+                    CardMotionEffects.applyFocusCoverMotion(binding.ivCover, hasFocus, enableZoom = true)
+                    val item = boundItem ?: return@OnFocusChangeListener
+                    if (!hasFocus) {
+                        binding.root.post {
+                            if (bindingAdapterPosition != RecyclerView.NO_POSITION && !binding.root.hasFocus()) {
+                                onItemFocusLost(item)
+                            }
+                        }
+                    }
+                }
+        }
+
+        fun resetCoverMotion() {
+            CardMotionEffects.resetFocusCoverMotion(binding.ivCover)
         }
 
         fun bind(
@@ -294,6 +349,7 @@ class VideoCardAdapter(
             overlayUi: ActionOverlayUi?,
             actionDelegate: VideoCardActionDelegate?,
         ) {
+            boundItem = item
             applyFixedSizing()
 
             binding.root.isSelected = isSelected?.invoke(item, position) == true
@@ -311,9 +367,9 @@ class VideoCardAdapter(
             binding.progressWatch.progress = watchProgressUi?.progressPermille ?: 0
 
             binding.tvTitle.text = item.title
-            val subtitleText =
-                item.pubDateText
-                    ?: if (item.ownerName.isBlank()) "" else "UP ${item.ownerName}"
+            scheduleTitleMarquee(binding.root.hasFocus())
+            val isOwnerSubtitle = item.pubDateText == null && item.ownerName.isNotBlank()
+            val subtitleText = item.pubDateText ?: item.ownerName
             binding.tvSubtitle.text = subtitleText
             val pubDateText = item.pubDate?.let { Format.pubDateText(it) }.orEmpty()
             binding.tvPubdate.text = pubDateText
@@ -321,6 +377,18 @@ class VideoCardAdapter(
             binding.llSubtitle.isVisible = showSubtitleRow
             binding.tvSubtitle.isVisible = showSubtitleRow && subtitleText.isNotBlank()
             binding.tvPubdate.isVisible = showSubtitleRow && pubDateText.isNotBlank()
+            val ownerFaceUrl =
+                if (showSubtitleRow && isOwnerSubtitle) {
+                    item.ownerFace?.trim()?.takeIf { it.isNotBlank() }?.let { ImageUrl.avatar(it) }
+                } else {
+                    null
+                }
+            binding.ivOwnerAvatar.isVisible = ownerFaceUrl != null
+            if (ownerFaceUrl != null) {
+                ImageLoader.loadInto(binding.ivOwnerAvatar, ownerFaceUrl, maxDecodeWidthPx = 96, preferRgb565 = false)
+            } else if (binding.ivOwnerAvatar.drawable != null) {
+                binding.ivOwnerAvatar.setImageDrawable(null)
+            }
 
             val showDuration = !isEpisodeStyleCard && watchProgressUi == null && item.durationSec > 0
             binding.tvDuration.isVisible = showDuration
@@ -348,7 +416,7 @@ class VideoCardAdapter(
                     } else {
                         ""
                     }
-            ImageLoader.loadInto(binding.ivCover, ImageUrl.cover(item.coverUrl))
+            ImageLoader.loadInto(binding.ivCover, ImageUrl.cover(item.coverUrl), maxDecodeWidthPx = 480, preferRgb565 = true)
 
             applyOverlayTranslations()
             bindActionOverlay(
@@ -356,37 +424,20 @@ class VideoCardAdapter(
                 overlayUi = overlayUi,
                 actionDelegate = actionDelegate,
             )
+        }
 
-            binding.root.setOnClickListener {
-                val pos = bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION } ?: return@setOnClickListener
-                onItemClick(item, pos, binding.root.isFocused)
-            }
-
-            binding.root.setOnLongClickListener {
-                val pos = bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION } ?: return@setOnLongClickListener false
-                onItemLongClick(item, pos, pointerDownForLongClick)
-            }
-
-            binding.root.setOnTouchListener { _, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> pointerDownForLongClick = true
-                    MotionEvent.ACTION_UP,
-                    MotionEvent.ACTION_CANCEL,
-                    -> pointerDownForLongClick = false
+        private fun scheduleTitleMarquee(isFocused: Boolean) {
+            binding.tvTitle.removeCallbacks(marqueeStartRunnable)
+            if (isFocused) {
+                binding.tvTitle.postDelayed(marqueeStartRunnable, 400L)
+            } else {
+                if (binding.tvTitle.isSelected) {
+                    binding.tvTitle.isSelected = false
                 }
-                false
-            }
-
-            binding.root.onFocusChangeListener =
-                View.OnFocusChangeListener { _, hasFocus ->
-                    if (!hasFocus) {
-                        binding.root.post {
-                            if (bindingAdapterPosition != RecyclerView.NO_POSITION && !binding.root.hasFocus()) {
-                                onItemFocusLost(item)
-                            }
-                        }
-                    }
+                if (binding.tvTitle.ellipsize != TextUtils.TruncateAt.END) {
+                    binding.tvTitle.ellipsize = TextUtils.TruncateAt.END
                 }
+            }
         }
 
         private fun applyFixedSizing() {
@@ -414,44 +465,14 @@ class VideoCardAdapter(
         }
 
         private fun applyOverlayTranslations() {
-            val res = binding.root.resources
-            val textMargin = res.getDimensionPixelSize(R.dimen.video_card_text_margin)
-            val padH = res.getDimensionPixelSize(R.dimen.video_card_duration_padding_h)
-            val padV = res.getDimensionPixelSize(R.dimen.video_card_duration_padding_v)
-
-            // "Closer to the left edge by 50%": the visible inset is (margin + inner padding),
-            // so shift left by 50% of that total inset (more noticeable than margin-only).
-            val insetX = textMargin + padH
-            val shiftX = -insetX * 0.5f
-            binding.llStats.translationX = shiftX
-            binding.tvProgressLeft.translationX = shiftX
-            binding.tvDuration.translationX = shiftX
-            binding.tvProgressTime.translationX = shiftX
-
-            // "Move down 20%": apply 20% of overlay height (and a tiny baseline from margin)
-            // so the change is visible across different UI scales.
-            fun applyShiftY() {
-                val overlayH =
-                    maxOf(
-                        maxOf(binding.llStats.height, binding.tvDuration.height),
-                        maxOf(binding.tvProgressLeft.height, binding.tvProgressTime.height),
-                    )
-                val shiftY = (textMargin + padV) * 0.2f + overlayH * 0.2f
-                binding.llStats.translationY = shiftY
-                binding.tvProgressLeft.translationY = shiftY
-                binding.tvDuration.translationY = shiftY
-                binding.tvProgressTime.translationY = shiftY
-            }
-
-            if (binding.llStats.height > 0 ||
-                binding.tvDuration.height > 0 ||
-                binding.tvProgressLeft.height > 0 ||
-                binding.tvProgressTime.height > 0
-            ) {
-                applyShiftY()
-            } else {
-                binding.root.post { applyShiftY() }
-            }
+            binding.llStats.translationX = 0f
+            binding.tvProgressLeft.translationX = 0f
+            binding.tvDuration.translationX = 0f
+            binding.tvProgressTime.translationX = 0f
+            binding.llStats.translationY = 0f
+            binding.tvProgressLeft.translationY = 0f
+            binding.tvDuration.translationY = 0f
+            binding.tvProgressTime.translationY = 0f
         }
 
         private fun bindActionOverlay(

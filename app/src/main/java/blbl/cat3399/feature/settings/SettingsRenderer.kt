@@ -427,6 +427,12 @@ class SettingsRenderer(
                         null,
                     ),
                     SettingEntry(
+                        SettingId.PlayerHighEnergyProgressEnabled,
+                        "高能进度条",
+                        if (prefs.playerHighEnergyProgressEnabled) "开" else "关",
+                        "在播放进度条上方显示弹幕热度曲线",
+                    ),
+                    SettingEntry(
                         SettingId.PlayerPersistentClockEnabled,
                         "常驻时间显示",
                         if (prefs.playerPersistentClockEnabled) "开" else "关",
@@ -470,6 +476,18 @@ class SettingsRenderer(
                         "如果直播遇到问题,请关闭此功能",
                     ),
                     SettingEntry(SettingId.PlayerDebugEnabled, "显示视频调试信息", if (prefs.playerDebugEnabled) "开" else "关", null),
+                    SettingEntry(
+                        SettingId.AppDebugOverlayEnabled,
+                        "调试模式",
+                        if (prefs.appDebugOverlayEnabled) "开" else "关",
+                        "在屏幕左下角固定显示帧率、耗时、内存与图片缓存",
+                    ),
+                    SettingEntry(
+                        SettingId.WatchLaterRelayEnabled,
+                        "稍后再看接力播放",
+                        if (prefs.watchLaterRelayEnabled) "开" else "关",
+                        "检测到手机新增「稍后再看」时弹窗提醒立即播放，退出播放后自动移除该条",
+                    ),
                 )
 
             "弹幕设置" ->

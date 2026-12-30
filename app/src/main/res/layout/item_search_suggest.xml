@@ -8,21 +8,22 @@
     android:clickable="true"
     android:focusable="true"
     android:stateListAnimator="@animator/blbl_focus_scale"
-    app:cardBackgroundColor="?attr/colorSurface"
-    app:cardCornerRadius="18dp"
+    app:cardBackgroundColor="@color/blbl_search_chip_bg_selector"
+    app:cardCornerRadius="14dp"
     app:cardElevation="0dp"
-    app:strokeColor="?attr/blblFocusStrokeColor"
-    app:strokeWidth="2dp">
+    app:rippleColor="@android:color/transparent"
+    app:strokeWidth="0dp">
 
     <TextView
         android:id="@+id/tv_keyword"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:duplicateParentState="true"
         android:ellipsize="end"
         android:maxLines="1"
         android:paddingHorizontal="@dimen/search_suggest_padding_h"
         android:paddingVertical="@dimen/search_suggest_padding_v"
         android:text="suggest"
-        android:textColor="?attr/colorOnSurface"
+        android:textColor="@color/blbl_card_primary_text_selector"
         android:textSize="@dimen/search_suggest_text_size" />
 </com.google.android.material.card.MaterialCardView>
