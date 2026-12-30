@@ -1501,7 +1501,7 @@ class SettingsInteractionHandler(
             SettingId.Credits -> AppPopup.message(
                 context = activity,
                 title = entry.title,
-                message = "NewBiL 基于 cat3399 的 blbl 项目独立开发与维护。感谢原作者及所有贡献者。\n\n感谢 BBLL、PiliPlus、bilibili-API-collect、IjkPlayer 和 AndroidX Media3 等项目，也感谢参与测试和反馈的用户。",
+                message = "NewBiL 基于 cat3399 的 blbl 项目独立开发与维护。感谢原作者及所有贡献者。\n\n感谢 BilibiliSponsorBlock 社区和原作者 hanydd 提供空降助手支持，感谢 BBLL、PiliPlus、bilibili-API-collect、IjkPlayer 和 AndroidX Media3 等项目。",
                 positiveText = "关闭",
             )
             SettingId.PlayerKernelCheck -> Unit
@@ -2436,7 +2436,7 @@ class SettingsInteractionHandler(
             context = activity,
             title = "空降助手服务器地址",
             initial = prefs.playerAutoSkipServerBaseUrl,
-            hint = "例如 https://bsbsb.top",
+            hint = "例如 ${AppPrefs.DEFAULT_PLAYER_AUTO_SKIP_SERVER_BASE_URL}",
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
             minLines = 1,
             positiveText = "保存",

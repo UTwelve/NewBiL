@@ -367,7 +367,7 @@ class SettingsRenderer(
                         SettingId.PlayerAutoSkipSegmentsEnabled,
                         "自动跳过片段（空降助手）",
                         if (prefs.playerAutoSkipSegmentsEnabled) "开" else "关",
-                        null,
+                        "开启后向空降助手查询视频编号和分 P 对应的社区标记",
                     ),
                     SettingEntry(
                         SettingId.PlayerAutoSkipSegmentCategories,

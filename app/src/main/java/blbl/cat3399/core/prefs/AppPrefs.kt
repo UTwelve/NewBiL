@@ -1273,8 +1273,8 @@ class AppPrefs(context: Context) {
         val PLAYER_HOLD_SCRUB_SECONDS_OPTIONS: Set<Int> = linkedSetOf(5, 8, 10, 12, 15, 17, 20, 22, 25, 27, 30)
         const val PLAYER_HOLD_SCRUB_SECONDS_DEFAULT = 10
 
-        const val DEFAULT_PLAYER_AUTO_SKIP_SERVER_BASE_URL = "https://bsbsb.top"
-        const val FALLBACK_PLAYER_AUTO_SKIP_SERVER_BASE_URL = "http://154.222.28.109"
+        const val DEFAULT_PLAYER_AUTO_SKIP_SERVER_BASE_URL = "https://bsb.prts.cc"
+        const val FALLBACK_PLAYER_AUTO_SKIP_SERVER_BASE_URL = "https://bsb.mugendaimewtype.com"
 
         const val PLAYER_VIDEOSHOT_PREVIEW_SIZE_OFF = "off"
         const val PLAYER_VIDEOSHOT_PREVIEW_SIZE_SMALL = "small"
@@ -1386,7 +1386,11 @@ class AppPrefs(context: Context) {
             val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
             val url = value.toHttpUrlOrNull() ?: return null
             if (url.query != null || url.fragment != null) return null
-            return url.toString().trimEnd('/')
+            // Backups can contain an explicit address for the retired service.
+            return when (val base = url.toString().trimEnd('/')) {
+                "https://bsbsb.top", "http://bsbsb.top", "http://154.222.28.109" -> DEFAULT_PLAYER_AUTO_SKIP_SERVER_BASE_URL
+                else -> base
+            }
         }
 
         fun normalizeThemePreset(value: String?): String {

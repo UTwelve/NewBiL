@@ -7,16 +7,24 @@ import org.junit.Test
 class AppPrefsTest {
     @Test
     fun normalizePlayerAutoSkipServerBaseUrl_should_trim_and_remove_trailing_slash() {
-        val normalized = AppPrefs.normalizePlayerAutoSkipServerBaseUrl("  https://bsbsb.top/  ")
+        val normalized = AppPrefs.normalizePlayerAutoSkipServerBaseUrl("  https://example.org/bsb/  ")
 
-        assertEquals("https://bsbsb.top", normalized)
+        assertEquals("https://example.org/bsb", normalized)
+    }
+
+    @Test
+    fun retiredSponsorBlockEndpoints_use_the_new_default() {
+        assertEquals("https://bsb.prts.cc", AppPrefs.DEFAULT_PLAYER_AUTO_SKIP_SERVER_BASE_URL)
+        for (url in listOf("https://bsbsb.top/", "http://bsbsb.top", "http://154.222.28.109/")) {
+            assertEquals(AppPrefs.DEFAULT_PLAYER_AUTO_SKIP_SERVER_BASE_URL, AppPrefs.normalizePlayerAutoSkipServerBaseUrl(url))
+        }
     }
 
     @Test
     fun normalizePlayerAutoSkipServerBaseUrl_should_keep_http_ip_address() {
-        val normalized = AppPrefs.normalizePlayerAutoSkipServerBaseUrl("http://154.222.28.109/")
+        val normalized = AppPrefs.normalizePlayerAutoSkipServerBaseUrl("http://192.0.2.1/")
 
-        assertEquals("http://154.222.28.109", normalized)
+        assertEquals("http://192.0.2.1", normalized)
     }
 
     @Test

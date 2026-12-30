@@ -4,6 +4,7 @@ import blbl.cat3399.BuildConfig
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.net.BiliClient
 import blbl.cat3399.core.prefs.AppPrefs
+import kotlinx.coroutines.CancellationException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -73,7 +74,7 @@ object SponsorBlockApi {
 
     private data class RequestAttempt(
         val result: FetchResult,
-        val isNetworkFailure: Boolean,
+        val retryable: Boolean,
     )
 
     suspend fun skipSegments(bvid: String, cid: Long, forceRefresh: Boolean = false): FetchResult {
@@ -83,8 +84,13 @@ object SponsorBlockApi {
         }
 
         val exact = querySkipSegments(bvid = safeBvid, cid = cid, forceRefresh = forceRefresh)
-        if (exact.state == FetchState.SUCCESS && exact.segments.isNotEmpty()) {
-            return exact.annotate("exact_cid").also { logResult(safeBvid, cid, it) }
+        if (exact.state == FetchState.ERROR) {
+            return exact.also { logResult(safeBvid, cid, it) }
+        }
+        if (exact.segments.isNotEmpty()) {
+            val picked = pickSegmentsForCid(exact.segments, cid)
+            return exact.copy(state = if (picked.isEmpty()) FetchState.NOT_FOUND else FetchState.SUCCESS, segments = picked)
+                .annotate("exact_cid").also { logResult(safeBvid, cid, it) }
         }
 
         val fallback = querySkipSegments(bvid = safeBvid, cid = null, forceRefresh = forceRefresh)
@@ -101,25 +107,7 @@ object SponsorBlockApi {
                     }
                 }
 
-                FetchState.NOT_FOUND -> {
-                    when (exact.state) {
-                        FetchState.SUCCESS -> exact.copy(state = FetchState.NOT_FOUND, segments = emptyList()).annotate("exact_empty")
-                        FetchState.NOT_FOUND -> FetchResult(state = FetchState.NOT_FOUND, detail = "not_found")
-                        FetchState.ERROR -> FetchResult(state = FetchState.NOT_FOUND, detail = "fallback_not_found")
-                    }
-                }
-
-                FetchState.ERROR -> {
-                    when (exact.state) {
-                        FetchState.SUCCESS -> fallback.annotate("exact_empty")
-                        FetchState.NOT_FOUND -> fallback.annotate("exact_not_found")
-                        FetchState.ERROR -> {
-                            val exactDetail = exact.detail ?: "exact_error"
-                            val fallbackDetail = fallback.detail ?: "fallback_error"
-                            FetchResult(state = FetchState.ERROR, detail = "exact=$exactDetail; fallback=$fallbackDetail")
-                        }
-                    }
-                }
+                FetchState.NOT_FOUND, FetchState.ERROR -> fallback
             }
         logResult(safeBvid, cid, result)
         return result
@@ -201,7 +189,7 @@ object SponsorBlockApi {
     private suspend fun querySkipSegments(bvid: String, cid: Long?, forceRefresh: Boolean): FetchResult {
         val primaryBaseUrl = BiliClient.prefs.playerAutoSkipServerBaseUrl
         val primary = querySkipSegmentsOnce(baseUrl = primaryBaseUrl, bvid = bvid, cid = cid, forceRefresh = forceRefresh)
-        if (!primary.isNetworkFailure || primaryBaseUrl == AppPrefs.FALLBACK_PLAYER_AUTO_SKIP_SERVER_BASE_URL) {
+        if (!primary.retryable || primaryBaseUrl != AppPrefs.DEFAULT_PLAYER_AUTO_SKIP_SERVER_BASE_URL) {
             return primary.result
         }
 
@@ -217,12 +205,12 @@ object SponsorBlockApi {
                 cid = cid,
                 forceRefresh = forceRefresh,
             )
-        if (fallback.isNetworkFailure) {
+        if (fallback.retryable) {
             val primaryDetail = primary.result.detail ?: "primary_network_error"
             val fallbackDetail = fallback.result.detail ?: "fallback_network_error"
             return FetchResult(state = FetchState.ERROR, detail = "primary=$primaryDetail; retry=$fallbackDetail")
         }
-        return fallback.result.annotate("retry_fallback_ip")
+        return fallback.result.annotate("retry_secondary")
     }
 
     private suspend fun querySkipSegmentsOnce(baseUrl: String, bvid: String, cid: Long?, forceRefresh: Boolean): RequestAttempt {
@@ -270,17 +258,18 @@ object SponsorBlockApi {
                                     )
                             }
                         },
-                    isNetworkFailure = false,
+                    retryable = response.code in 500..599,
                 )
             },
             onFailure = { t ->
+                if (t is CancellationException) throw t
                 RequestAttempt(
                     result =
                         FetchResult(
                             state = FetchState.ERROR,
                             detail = "${requestDetail(cid = cid, baseUrl = baseUrl)} ${t.javaClass.simpleName}:${t.message.orEmpty()}",
                         ),
-                    isNetworkFailure = isRetryableNetworkFailure(t),
+                    retryable = isRetryableNetworkFailure(t),
                 )
             },
         )
@@ -432,6 +421,8 @@ object SponsorBlockApi {
             val startMs = (item.startSec * 1000.0).toLong().coerceAtLeast(0L)
             val endMs = (item.endSec * 1000.0).toLong().coerceAtLeast(0L)
             val isPoi = isPoiSegment(category = item.category, actionType = item.actionType)
+            // Mute, chapter and whole-video labels are not instructions to seek.
+            if (!isPoi && !item.actionType.isNullOrBlank() && item.actionType != "skip") continue
             if (isPoi) {
                 if (endMs < startMs) continue
             } else if (endMs <= startMs) {
@@ -455,12 +446,8 @@ object SponsorBlockApi {
         val exact = segments.filter { it.cid == cid }
         if (exact.isNotEmpty()) return exact
 
-        val uniqueKnownCids = segments.mapNotNull { it.cid }.toSet()
-        return when {
-            uniqueKnownCids.isEmpty() -> segments
-            uniqueKnownCids.size == 1 -> segments
-            else -> emptyList()
-        }
+        // Legacy responses may omit all CIDs. Never use another part's timings.
+        return if (segments.all { it.cid == null }) segments else emptyList()
     }
 
     internal fun isPoiSegment(category: String?, actionType: String?): Boolean {

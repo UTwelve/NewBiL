@@ -41,6 +41,7 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 - 侧边栏导航：搜索 / 推荐 / 分类 / 动态 / 直播 / 我的
 - 扫码登录入口
 - 视频播放：内置 ExoPlayer 和 IjkPlayer，支持分辨率、编码、倍速、字幕及弹幕等设置。IjkPlayer 无法加载时可使用 ExoPlayer。
+- 在「设置 → 播放设置 → 自动跳过片段（空降助手）」开启社区跳过功能（默认关闭）。开启后会将视频 BV 号和分 P 编号发送至[空降助手](https://bsb.prts.cc)查询标记，不附带平台登录 Cookie。默认主站连接失败或出现服务端错误时才尝试[第二主站](https://bsb.prts.cc/mirrors)，自定义服务器不会自动切换。感谢 [BilibiliSponsorBlock 社区](https://github.com/BilibiliSponsorBlock/server)和[原项目作者 hanydd](https://github.com/hanydd/BilibiliSponsorBlock)。
 - 设置页：播放与弹幕偏好等
 
 ## 技术栈
