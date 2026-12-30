@@ -8,6 +8,7 @@ import android.media.MediaCodecList
 import android.os.Build
 import blbl.cat3399.core.api.SponsorBlockCategories
 import blbl.cat3399.core.prefs.AppPrefs
+import blbl.cat3399.core.prefs.AutoSkipMode
 import blbl.cat3399.core.prefs.CustomPageConfig
 import blbl.cat3399.core.prefs.PlayerPlaybackModes
 import blbl.cat3399.feature.category.CategoryZones
@@ -34,16 +35,9 @@ object SettingsText {
             SponsorBlockCategories.OTHER to "其他片段",
         )
 
-    fun playerAutoSkipSegmentCategoriesText(categories: List<String>): String {
-        val normalized = SponsorBlockCategories.normalizeSelectedAutoSkipCategories(categories)
-        if (normalized.size == SponsorBlockCategories.AUTO_SKIP_KEYS.size) return "全部"
-        val labels =
-            playerAutoSkipSegmentCategoryOptions
-                .filter { (key, _) -> key in normalized }
-                .map { (_, label) -> label }
-        if (labels.isEmpty()) return "无"
-        if (labels.size <= 3) return labels.joinToString(" / ")
-        return labels.take(2).joinToString(" / ") + " 等${labels.size}项"
+    fun playerAutoSkipModesText(modes: Map<String, AutoSkipMode>): String {
+        val common = modes.values.distinct().singleOrNull()
+        return if (common != null) "全部：${common.label}" else "已启用 ${modes.values.count { it != AutoSkipMode.DISABLED }} 类"
     }
 
     fun audioText(id: Int): String =

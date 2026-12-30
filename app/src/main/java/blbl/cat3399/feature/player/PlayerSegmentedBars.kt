@@ -19,8 +19,6 @@ class SegmentedSeekBar : AppCompatSeekBar {
     private val skipSegmentPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = ContextCompat.getColor(context, R.color.blbl_blue)
-            alpha = 170
         }
 
     private val poiSegmentPaint =
@@ -205,6 +203,7 @@ class SegmentedSeekBar : AppCompatSeekBar {
                     (leftBase + range * start) to (leftBase + range * end)
                 }
             tmpRect.set(l, top, r, bottom)
+            skipSegmentPaint.color = seg.color
             canvas.drawRect(tmpRect, skipSegmentPaint)
         }
     }
@@ -227,8 +226,6 @@ class SegmentedProgressBar : ProgressBar {
     private val skipSegmentPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = ContextCompat.getColor(context, R.color.blbl_blue)
-            alpha = 170
         }
 
     private val poiSegmentPaint =
@@ -445,6 +442,7 @@ class SegmentedProgressBar : ProgressBar {
                     (leftBase + range * start) to (leftBase + range * end)
                 }
             tmpRect.set(l, top, r, bottom)
+            skipSegmentPaint.color = seg.color
             canvas.drawRect(tmpRect, skipSegmentPaint)
         }
     }

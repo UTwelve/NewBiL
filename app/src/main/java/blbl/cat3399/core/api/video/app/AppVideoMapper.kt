@@ -22,6 +22,7 @@ import blbl.cat3399.core.api.video.VideoSegmentBase
 import blbl.cat3399.core.api.video.VideoSupportFormat
 import blbl.cat3399.core.api.video.VideoTrack
 import blbl.cat3399.core.api.video.VideoTrackInfo
+import blbl.cat3399.core.api.video.pgcClipSegment
 import blbl.cat3399.core.model.VideoCard
 import org.json.JSONArray
 import org.json.JSONObject
@@ -123,7 +124,9 @@ internal class AppVideoMapper(
             dash = VideoDashStream(durationMs = video.timelength.takeIf { it > 0L }, videos = dashVideos, audios = audios),
             progressive = fallbackProgressive,
             supportFormats = pgcSupportFormats(video),
-            clipSegments = emptyList(),
+            clipSegments = reply.business.clipInfoList.mapNotNull { clip ->
+                pgcClipSegment(clip.clipType.name, clip.start.toDouble(), clip.end.toDouble(), video.timelength.takeIf { it > 0L })
+            }.distinct(),
             resume = resume,
             vVoucher = null,
         )
@@ -158,6 +161,7 @@ internal class AppVideoMapper(
             dash = VideoDashStream(durationMs = streams.firstNotNullOfOrNull { it.dash?.durationMs }, videos = dashVideos, audios = audios),
             progressive = progressive,
             supportFormats = supportFormats,
+            clipSegments = streams.flatMap { it.clipSegments }.distinct(),
             resume = streams.firstNotNullOfOrNull { it.resume },
             vVoucher = streams.firstNotNullOfOrNull { it.vVoucher },
         )

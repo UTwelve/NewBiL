@@ -29,6 +29,7 @@ import blbl.cat3399.core.log.LogExporter
 import blbl.cat3399.core.net.BiliClient
 import blbl.cat3399.core.prefs.AppConfigBackup
 import blbl.cat3399.core.prefs.AppPrefs
+import blbl.cat3399.core.prefs.AutoSkipMode
 import blbl.cat3399.core.prefs.CustomPageConfig
 import blbl.cat3399.core.prefs.CustomPageTabConfig
 import blbl.cat3399.core.prefs.PlayerCustomShortcut
@@ -1254,6 +1255,16 @@ class SettingsInteractionHandler(
 
             SettingId.PlayerAutoSkipServerBaseUrl -> {
                 showPlayerAutoSkipServerBaseUrlDialog(state.currentSectionIndex, entry.id)
+            }
+
+            SettingId.PlayerSkipPgcIntro -> {
+                prefs.playerSkipPgcIntro = !prefs.playerSkipPgcIntro
+                renderer.refreshSection(entry.id)
+            }
+
+            SettingId.PlayerSkipPgcOutro -> {
+                prefs.playerSkipPgcOutro = !prefs.playerSkipPgcOutro
+                renderer.refreshSection(entry.id)
             }
 
             SettingId.PlayerOpenDetailBeforePlay -> {
@@ -2488,29 +2499,32 @@ class SettingsInteractionHandler(
         )
     }
 
-    private fun showPlayerAutoSkipSegmentCategoriesDialog(sectionIndex: Int, focusId: SettingId) {
+    private fun showPlayerAutoSkipSegmentCategoriesDialog(sectionIndex: Int, focusId: SettingId, focusIndex: Int = 0) {
         val prefs = BiliClient.prefs
         val options = SettingsText.playerAutoSkipSegmentCategoryOptions
-        val keys = options.map { it.first }
-        val selected = prefs.playerAutoSkipSegmentCategories.toSet()
-        val checked = BooleanArray(keys.size) { index -> keys[index] in selected }
-
-        AppPopup.multiChoice(
+        val modes = prefs.playerAutoSkipModes
+        var selectedIndex: Int? = null
+        AppPopup.singleChoice(
             context = activity,
-            title = "自动跳过片段类型",
-            items = options.map { it.second },
-            checked = checked,
-            minCheckedCount = 1,
-            onChanged = { finalChecked ->
-                prefs.playerAutoSkipSegmentCategories =
-                    keys.filterIndexed { index, _ ->
-                        index in finalChecked.indices && finalChecked[index]
-                    }
-            },
+            title = "社区片段跳过方式",
+            items = options.map { (key, label) -> "$label　·　${modes.getValue(key).label}" },
+            checkedIndex = focusIndex,
             onDismiss = {
-                renderer.showSection(sectionIndex, focusId = focusId)
+                val index = selectedIndex
+                if (index == null) {
+                    renderer.showSection(sectionIndex, focusId = focusId)
+                } else {
+                    val (key, label) = options[index]
+                    AppPopup.singleChoice(
+                        context = activity,
+                        title = "$label · 跳过方式",
+                        items = AutoSkipMode.entries.map { it.label },
+                        checkedIndex = modes.getValue(key).ordinal,
+                        onDismiss = { showPlayerAutoSkipSegmentCategoriesDialog(sectionIndex, focusId, index) },
+                    ) { modeIndex, _ -> prefs.setPlayerAutoSkipMode(key, AutoSkipMode.entries[modeIndex]) }
+                }
             },
-        )
+        ) { index, _ -> selectedIndex = index }
     }
 
     private fun showPlayerShortSeekStepDialog(sectionIndex: Int, focusId: SettingId) {

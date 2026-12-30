@@ -547,21 +547,31 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_PLAYER_AUTO_SKIP_SEGMENTS_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_PLAYER_AUTO_SKIP_SEGMENTS_ENABLED, value).apply()
 
-    var playerAutoSkipSegmentCategories: List<String>
+    var playerSkipPgcIntro: Boolean
+        get() = prefs.getBoolean(KEY_PLAYER_SKIP_PGC_INTRO, false)
+        set(value) = prefs.edit().putBoolean(KEY_PLAYER_SKIP_PGC_INTRO, value).apply()
+
+    var playerSkipPgcOutro: Boolean
+        get() = prefs.getBoolean(KEY_PLAYER_SKIP_PGC_OUTRO, false)
+        set(value) = prefs.edit().putBoolean(KEY_PLAYER_SKIP_PGC_OUTRO, value).apply()
+
+    val playerAutoSkipModes: Map<String, AutoSkipMode>
         get() {
-            if (!prefs.contains(KEY_PLAYER_AUTO_SKIP_SEGMENT_CATEGORIES)) {
-                return SponsorBlockCategories.AUTO_SKIP_KEYS
+            // Read legacy selections only as defaults; changing one category must not reset the others.
+            val legacy = if (prefs.contains(KEY_PLAYER_AUTO_SKIP_SEGMENT_CATEGORIES)) {
+                SponsorBlockCategories.normalizeSelectedAutoSkipCategories(loadStringList(KEY_PLAYER_AUTO_SKIP_SEGMENT_CATEGORIES))
+            } else {
+                SponsorBlockCategories.AUTO_SKIP_KEYS
             }
-            return SponsorBlockCategories.normalizeSelectedAutoSkipCategories(
-                loadStringList(KEY_PLAYER_AUTO_SKIP_SEGMENT_CATEGORIES),
-            )
+            return SponsorBlockCategories.AUTO_SKIP_KEYS.associateWith { category ->
+                AutoSkipMode.fromStored(prefs.getString(KEY_PLAYER_AUTO_SKIP_MODE_PREFIX + category, null), category in legacy)
+            }
         }
-        set(value) {
-            saveStringList(
-                KEY_PLAYER_AUTO_SKIP_SEGMENT_CATEGORIES,
-                SponsorBlockCategories.normalizeSelectedAutoSkipCategories(value),
-            )
-        }
+
+    fun setPlayerAutoSkipMode(category: String, mode: AutoSkipMode) {
+        require(category in SponsorBlockCategories.AUTO_SKIP_KEYS)
+        prefs.edit().putString(KEY_PLAYER_AUTO_SKIP_MODE_PREFIX + category, mode.name).apply()
+    }
 
     var playerAutoSkipServerBaseUrl: String
         get() =
@@ -1128,6 +1138,9 @@ class AppPrefs(context: Context) {
         private const val KEY_PLAYER_AUTO_RESUME_ENABLED = "player_auto_resume_enabled"
         private const val KEY_PLAYER_AUTO_SKIP_SEGMENTS_ENABLED = "player_auto_skip_segments_enabled"
         private const val KEY_PLAYER_AUTO_SKIP_SEGMENT_CATEGORIES = "player_auto_skip_segment_categories"
+        private const val KEY_PLAYER_AUTO_SKIP_MODE_PREFIX = "player_auto_skip_mode_"
+        private const val KEY_PLAYER_SKIP_PGC_INTRO = "player_skip_pgc_intro"
+        private const val KEY_PLAYER_SKIP_PGC_OUTRO = "player_skip_pgc_outro"
         private const val KEY_PLAYER_AUTO_SKIP_SERVER_BASE_URL = "player_auto_skip_server_base_url"
         private const val KEY_SPONSOR_BLOCK_PRIVATE_USER_ID = "sponsor_block_private_user_id"
         private const val KEY_PLAYER_OPEN_DETAIL_BEFORE_PLAY = "player_open_detail_before_play"

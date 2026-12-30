@@ -365,15 +365,15 @@ class SettingsRenderer(
                     SettingEntry(SettingId.PlayerAutoResumeEnabled, "自动跳到上次播放位置", if (prefs.playerAutoResumeEnabled) "开" else "关", null),
                     SettingEntry(
                         SettingId.PlayerAutoSkipSegmentsEnabled,
-                        "自动跳过片段（空降助手）",
+                        "空降助手（社区标记）",
                         if (prefs.playerAutoSkipSegmentsEnabled) "开" else "关",
                         "开启后向空降助手查询视频编号和分 P 对应的社区标记",
                     ),
                     SettingEntry(
                         SettingId.PlayerAutoSkipSegmentCategories,
-                        "自动跳过片段类型",
-                        SettingsText.playerAutoSkipSegmentCategoriesText(prefs.playerAutoSkipSegmentCategories),
-                        null,
+                        "社区片段跳过方式",
+                        SettingsText.playerAutoSkipModesText(prefs.playerAutoSkipModes),
+                        "仅一次：每个片段只自动跳过一次；手动：按确认键或点提示跳过",
                     ),
                     SettingEntry(
                         SettingId.PlayerAutoSkipServerBaseUrl,
@@ -381,6 +381,8 @@ class SettingsRenderer(
                         prefs.playerAutoSkipServerBaseUrl,
                         null,
                     ),
+                    SettingEntry(SettingId.PlayerSkipPgcIntro, "跳过番剧片头（官方）", if (prefs.playerSkipPgcIntro) "开" else "关", "使用官方片头标记，无需开启空降助手"),
+                    SettingEntry(SettingId.PlayerSkipPgcOutro, "跳过番剧片尾（官方）", if (prefs.playerSkipPgcOutro) "开" else "关", "使用官方片尾标记，无需开启空降助手"),
                     SettingEntry(SettingId.PlayerOpenDetailBeforePlay, "播放前打开详情页", if (prefs.playerOpenDetailBeforePlay) "开" else "关", null),
                     SettingEntry(SettingId.PlayerPlaybackMode, "播放模式", SettingsText.playbackModeText(prefs.playerPlaybackMode), null),
                     SettingEntry(

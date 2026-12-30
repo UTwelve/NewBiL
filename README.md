@@ -52,8 +52,14 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 - 顶部导航：推荐 / 分类 / 动态 / 直播 / 自定义 / 我的，右侧提供搜索与设置
 - 扫码登录入口
 - 视频播放：内置 ExoPlayer 和 IjkPlayer，支持分辨率、编码、倍速、字幕及弹幕等设置。IjkPlayer 无法加载时可使用 ExoPlayer。
-- 在「设置 → 播放设置 → 自动跳过片段（空降助手）」开启社区跳过功能（默认关闭）。开启后会将视频 BV 号和分 P 编号发送至[空降助手](https://bsb.prts.cc)查询标记，不附带平台登录 Cookie。默认主站连接失败或出现服务端错误时才尝试[第二主站](https://bsb.prts.cc/mirrors)，自定义服务器不会自动切换。感谢 [BilibiliSponsorBlock 社区](https://github.com/BilibiliSponsorBlock/server)和[原项目作者 hanydd](https://github.com/hanydd/BilibiliSponsorBlock)。
+- 在「设置 → 播放设置 → 空降助手（社区标记）」开启社区跳过功能（默认关闭）。开启后会将视频 BV 号和分 P 编号发送至[空降助手](https://bsb.prts.cc)查询标记，不附带平台登录 Cookie。默认主站连接失败或出现服务端错误时才尝试[第二主站](https://bsb.prts.cc/mirrors)，自定义服务器不会自动切换。感谢 [BilibiliSponsorBlock 社区](https://github.com/BilibiliSponsorBlock/server)和[原项目作者 hanydd](https://github.com/hanydd/BilibiliSponsorBlock)。
 - 设置页：播放与弹幕偏好等
+
+## 追番与跳过
+
+- **Bangumi 追番**：在首页按星期浏览[独立日历](https://api.bgm.tv/calendar)，长按卡片加入或移出本机追番，点击标题进入站内番剧搜索。无需平台登录，不改动平台追番记录。已自定义首页时请手动勾选该标签。日历缓存 3 小时，网络异常时保留最近一次成功的数据；本地收藏不是 Bangumi 账号云端同步。
+- **播放设置**：官方片头、官方片尾各有开关，均不要求开启社区空降。需片源提供对应标记。社区各类型可单独选择总是、仅一次、手动、仅标记或禁用。手动时可在控制栏隐藏后按确认键，或点提示跳过。进度条按类型分色，弹幕高能曲线可单独关闭。
+- **断流恢复**：ExoPlayer 点播异常时，从已成功读取的位置继续，单次打开最多重连两次。直播与 IjkPlayer 使用各自的恢复逻辑。
 
 ## 技术栈
 
@@ -76,7 +82,7 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 本地正式构建启用 R8 和资源压缩。将自己的签名库放在 `keystore/release.keystore`，通过环境变量配置下方的两项密码和密钥别名。不要提交签名库或密码。
 
 ```
-./gradlew :app:assembleRelease -PversionName=0.1.31 -PversionCode=5
+./gradlew :app:assembleRelease -PversionName=0.1.32 -PversionCode=6
 ```
 
 ## GitHub Actions

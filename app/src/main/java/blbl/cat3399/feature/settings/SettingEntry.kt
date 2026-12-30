@@ -57,6 +57,8 @@ enum class SettingId(
     PlayerAutoSkipSegmentsEnabled("player_auto_skip_segments_enabled"),
     PlayerAutoSkipSegmentCategories("player_auto_skip_segment_categories"),
     PlayerAutoSkipServerBaseUrl("player_auto_skip_server_base_url"),
+    PlayerSkipPgcIntro("player_skip_pgc_intro"),
+    PlayerSkipPgcOutro("player_skip_pgc_outro"),
     PlayerOpenDetailBeforePlay("player_open_detail_before_play"),
     PlayerPlaybackMode("player_playback_mode"),
     PlayerSettingsApplyToGlobal("player_settings_apply_to_global"),

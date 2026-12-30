@@ -44,6 +44,7 @@ import blbl.cat3399.core.api.video.VideoTagsPage
 import blbl.cat3399.core.api.video.VideoTagsRequest
 import blbl.cat3399.core.api.video.UgcSeasonArchivesPage
 import blbl.cat3399.core.api.video.UgcSeasonArchivesRequest
+import blbl.cat3399.core.api.video.pgcClipSegment
 import blbl.cat3399.core.model.VideoCard
 import blbl.cat3399.core.model.VideoTag
 import org.json.JSONArray
@@ -60,14 +61,15 @@ internal class WebVideoMapper(
         val data = json.optJSONObject("data") ?: json.optJSONObject("result") ?: JSONObject()
         val dash = parseDash(data.optJSONObject("dash"))
         val progressive = parseProgressive(data.optJSONArray("durl"))
+        val durationMs = resolveDurationMs(dash = dash, timeLengthMs = data.optLong("timelength", -1L), progressive = progressive)
         return VideoPlayStream(
             source = source,
             request = request,
-            durationMs = resolveDurationMs(dash = dash, timeLengthMs = data.optLong("timelength", -1L), progressive = progressive),
+            durationMs = durationMs,
             dash = dash,
             progressive = progressive,
             supportFormats = parseSupportFormats(data.optJSONArray("support_formats")),
-            clipSegments = parseClipSegments(data.optJSONArray("clip_info_list") ?: data.optJSONArray("clipInfoList")),
+            clipSegments = parseClipSegments(data.optJSONArray("clip_info_list") ?: data.optJSONArray("clipInfoList"), durationMs),
             resume = parseResume(data),
             vVoucher = data.optString("v_voucher", "").trim().takeIf { it.isNotBlank() },
         )
@@ -694,27 +696,17 @@ internal class WebVideoMapper(
         return out
     }
 
-    private fun parseClipSegments(arr: JSONArray?): List<VideoPlayClipSegment> {
+    private fun parseClipSegments(arr: JSONArray?, durationMs: Long?): List<VideoPlayClipSegment> {
         if (arr == null) return emptyList()
         val out = ArrayList<VideoPlayClipSegment>(arr.length())
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             val clipType = obj.optString("clipType", obj.optString("clip_type", "")).trim()
-            val category =
-                when (clipType) {
-                    "CLIP_TYPE_OP" -> "intro"
-                    "CLIP_TYPE_ED" -> "outro"
-                    else -> "clip"
-                }
-            val startRaw = obj.optDouble("start", Double.NaN)
-            val endRaw = obj.optDouble("end", Double.NaN)
-            if (!startRaw.isFinite() || !endRaw.isFinite()) continue
-            val startMs = normalizeClipTimeToMs(startRaw).coerceAtLeast(0L)
-            val endMs = normalizeClipTimeToMs(endRaw).coerceAtLeast(0L)
-            if (endMs <= startMs) continue
-            out += VideoPlayClipSegment(category = category, startMs = startMs, endMs = endMs)
+            val start = obj.optDouble("start", Double.NaN)
+            val end = obj.optDouble("end", Double.NaN)
+            pgcClipSegment(clipType, start, end, durationMs)?.let(out::add)
         }
-        return out
+        return out.distinct()
     }
 
     private fun parseResume(data: JSONObject): VideoPlayResume? {
@@ -784,9 +776,5 @@ internal class WebVideoMapper(
         if (mime.contains("dolby-vision")) return true
         val codecs = obj.optString("codecs", "").lowercase(Locale.US)
         return codecs.startsWith("dvhe") || codecs.startsWith("dvh1") || codecs.contains("dovi")
-    }
-
-    private fun normalizeClipTimeToMs(value: Double): Long {
-        return if (value >= 10_000.0) value.toLong() else (value * 1000.0).toLong()
     }
 }

@@ -5,6 +5,7 @@ import androidx.fragment.app.Fragment
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import blbl.cat3399.R
 import blbl.cat3399.core.prefs.AppPrefs
+import blbl.cat3399.feature.bgm.BgmCalendarFragment
 import blbl.cat3399.feature.video.VideoGridFragment
 
 data class HomeTabSpec(
@@ -18,6 +19,7 @@ object HomeTabs {
     const val KEY_POPULAR = "popular"
     const val KEY_BANGUMI = "bangumi"
     const val KEY_CINEMA = "cinema"
+    const val KEY_BGM_CALENDAR = "bgm_calendar"
 
     val all: List<HomeTabSpec> =
         listOf(
@@ -25,6 +27,7 @@ object HomeTabs {
             HomeTabSpec(KEY_POPULAR, R.string.tab_popular) { VideoGridFragment.newPopular() },
             HomeTabSpec(KEY_BANGUMI, R.string.tab_bangumi) { PgcRecommendGridFragment.newBangumi() },
             HomeTabSpec(KEY_CINEMA, R.string.tab_cinema) { PgcRecommendGridFragment.newCinema() },
+            HomeTabSpec(KEY_BGM_CALENDAR, R.string.tab_bgm_calendar) { BgmCalendarFragment() },
         )
 
     fun visibleTabs(prefs: AppPrefs): List<HomeTabSpec> = filterVisible(all, prefs.mainHomeVisibleTabs)

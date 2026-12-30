@@ -14,6 +14,7 @@ import blbl.cat3399.core.api.video.VideoResumeTimeUnit
 import blbl.cat3399.core.api.video.VideoViewPoint
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.net.BiliClient
+import blbl.cat3399.core.prefs.AutoSkipMode
 import blbl.cat3399.feature.player.engine.BlblPlayerEngine
 import java.util.LinkedHashMap
 import kotlinx.coroutines.CancellationException
@@ -31,18 +32,16 @@ private const val AUTO_RESUME_LOG_TAG = "PlayerAutoResume"
 private const val AUTO_RESUME_FALLBACK_TIMEOUT_MS = 1_200L
 
 internal fun PlayerActivity.autoSkipCategoryLabel(category: String?): String {
-    val c = category?.trim().orEmpty()
+    val c = SponsorBlockCategories.normalizeAutoSkipCategory(category)
     return when (c) {
-        "" -> "此"
+        "clip" -> "其他"
         "sponsor" -> "赞助/广告"
         "selfpromo" -> "推广"
         "exclusive_access" -> "品牌合作"
         "interaction" -> "三连提醒"
-        "poi_highlight" -> "精彩时刻"
         "intro" -> "片头"
         "outro" -> "片尾"
         "preview" -> "预览"
-        "padding" -> "填充内容"
         "filler" -> "离题"
         "music_offtopic" -> "非音乐"
         else -> c
@@ -197,6 +196,7 @@ internal fun PlayerActivity.showAutoSkipUndoHint(segment: SkipSegment, undoToMs:
     autoSkipUndoHintVisible = true
     autoSkipUndoHintText = msg
     autoSkipUndoTargetMs = undoToMs.coerceAtLeast(0L)
+    autoSkipUndoSegmentId = segment.id
     autoSkipUndoDeadlineElapsedMs = SystemClock.elapsedRealtime() + PlayerActivity.AUTO_SKIP_UNDO_WINDOW_MS
     binding.tvSeekHint.isClickable = true
     showSeekHint(msg, hold = true)
@@ -220,6 +220,7 @@ internal fun PlayerActivity.dismissAutoSkipUndoHint() {
     autoSkipUndoHintTimeoutJob = null
     autoSkipUndoDeadlineElapsedMs = 0L
     autoSkipUndoTargetMs = -1L
+    autoSkipUndoSegmentId = null
     if (msg != null && binding.tvSeekHint.text?.toString() == msg) {
         seekHintJob?.cancel()
         binding.tvSeekHint.isClickable = false
@@ -241,6 +242,7 @@ internal fun PlayerActivity.tryRollbackAutoSkipOnBack(): Boolean {
     }
     val exo = player ?: return false
     trace?.log("skipseg:undo", "to=${targetMs}ms")
+    autoSkipUndoSegmentId?.let { autoSkipHandledSegmentIds.add(it) }
     dismissAutoSkipUndoHint()
     exo.seekTo(targetMs)
     showSeekHint("已撤销跳过", hold = false)
@@ -276,11 +278,13 @@ internal fun PlayerActivity.cancelPendingAutoSkip(reason: String, markIgnored: B
 internal fun PlayerActivity.showAutoSkipHint(segment: SkipSegment, remainSeconds: Int = 3) {
     val label = autoSkipCategoryLabel(segment.category)
     val sec = remainSeconds.coerceAtLeast(1)
-    val msg = "${sec}秒后将跳过${label}片段，按返回取消"
-    if (autoSkipHintVisible && autoSkipHintText == msg) return
+    val manual = segment.mode == AutoSkipMode.MANUAL
+    val msg = if (manual) "按确认键或点此跳过${label}片段" else "${sec}秒后将跳过${label}片段，按返回取消"
+    if (autoSkipHintVisible && autoSkipHintText == msg && binding.tvSeekHint.isShown && binding.tvSeekHint.text.toString() == msg) return
     autoSkipHintVisible = true
     autoSkipHintText = msg
     showSeekHint(msg, hold = true)
+    if (binding.tvSeekHint.text.toString() == msg) binding.tvSeekHint.isClickable = manual
 }
 
 internal fun PlayerActivity.dismissAutoSkipHint() {
@@ -291,12 +295,13 @@ internal fun PlayerActivity.dismissAutoSkipHint() {
     // tvSeekHint is shared; only hide it if we are still showing our own message.
     if (msg != null && binding.tvSeekHint.text?.toString() == msg) {
         seekHintJob?.cancel()
+        binding.tvSeekHint.isClickable = false
         binding.tvSeekHint.visibility = View.GONE
     }
 }
 
 internal fun PlayerActivity.maybeUpdateAutoSkipSegmentMarkers(durationMs: Long) {
-    val skipEnabled = BiliClient.prefs.playerAutoSkipSegmentsEnabled && autoSkipSegments.isNotEmpty()
+    val skipEnabled = autoSkipSegments.isNotEmpty()
     val hasChapters = currentViewPoints.isNotEmpty()
     if (durationMs <= 0L || (!skipEnabled && !hasChapters)) {
         if (autoSkipMarkersShown) {
@@ -328,23 +333,46 @@ internal fun PlayerActivity.maybeUpdateAutoSkipSegmentMarkers(durationMs: Long) 
     autoSkipMarkersShown = marks.isNotEmpty()
 }
 
-internal fun PlayerActivity.maybeTickAutoSkipSegments(posMs: Long) {
-    if (!BiliClient.prefs.playerAutoSkipSegmentsEnabled) return
+internal fun PlayerActivity.tryManualSkip(): Boolean {
+    val pending = autoSkipPending ?: return false
+    if (pending.token != autoSkipToken || pending.segment.mode != AutoSkipMode.MANUAL || scrubbing) return false
+    if (!autoSkipHintVisible || !binding.tvSeekHint.isShown || binding.tvSeekHint.text.toString() != autoSkipHintText) return false
+    val posMs = player?.currentPosition ?: return false
+    if (!pending.segment.inSkipWindow(posMs, posMs)) return false
+    performPendingSkip(pending.segment, posMs)
+    return true
+}
+
+private fun PlayerActivity.performPendingSkip(seg: SkipSegment, posMs: Long) {
     val exo = player ?: return
-    if (!exo.playWhenReady) return
-    if (scrubbing) return
-    if (autoResumeHintVisible) return
+    val durationMs = exo.duration.takeIf { it > 0 }
+    val targetMs = durationMs?.let { seg.endMs.coerceAtMost((it - 500L).coerceAtLeast(0L)) } ?: seg.endMs
+    val undoToMs = posMs.coerceAtLeast(seg.startMs)
+    autoSkipHandledSegmentIds.add(seg.id)
+    autoSkipPending = null
+    dismissAutoSkipHint()
+    if (targetMs <= undoToMs) return
+    trace?.log("skipseg:seek", "to=${targetMs}ms undoTo=${undoToMs}ms id=${seg.id} cat=${seg.category ?: ""} src=${seg.source}")
+    exo.seekTo(targetMs)
+    showAutoSkipUndoHint(segment = seg, undoToMs = undoToMs)
+}
+
+internal fun PlayerActivity.maybeTickAutoSkipSegments(posMs: Long) {
+    if (autoSkipSegments.isEmpty() && autoSkipPending == null) return
+    if (player?.playWhenReady != true || scrubbing || autoResumeHintVisible || autoNextHintVisible) return
 
     val now = SystemClock.elapsedRealtime()
+    val windowEndMs = posMs + PlayerActivity.AUTO_SKIP_START_WINDOW_MS
+    rearmRepeatableSegments(autoSkipSegments, autoSkipHandledSegmentIds, posMs, windowEndMs)
     autoSkipPending?.let { pending ->
-        if (pending.token != autoSkipToken) {
+        val seg = pending.segment
+        if (pending.token != autoSkipToken || seg.id in autoSkipHandledSegmentIds || !seg.inSkipWindow(posMs, windowEndMs)) {
             autoSkipPending = null
             dismissAutoSkipHint()
             return
         }
-        if (autoSkipHandledSegmentIds.contains(pending.segment.id)) {
-            autoSkipPending = null
-            dismissAutoSkipHint()
+        if (seg.mode == AutoSkipMode.MANUAL) {
+            showAutoSkipHint(seg)
             return
         }
         if (now < pending.dueAtElapsedMs) {
@@ -353,27 +381,10 @@ internal fun PlayerActivity.maybeTickAutoSkipSegments(posMs: Long) {
             return
         }
 
-        val seg = pending.segment
-        if (posMs >= seg.endMs) {
-            autoSkipPending = null
-            dismissAutoSkipHint()
-            return
-        }
-
-        val durationMs = exo.duration.takeIf { it > 0 }
-        val targetMs = durationMs?.let { seg.endMs.coerceIn(0L, (it - 500L).coerceAtLeast(0L)) } ?: seg.endMs
-        val undoToMs = if (posMs < seg.startMs) seg.startMs else posMs
-        autoSkipHandledSegmentIds.add(seg.id)
-        autoSkipPending = null
-        dismissAutoSkipHint()
-        trace?.log("skipseg:seek", "to=${targetMs}ms undoTo=${undoToMs}ms id=${seg.id} cat=${seg.category ?: ""} src=${seg.source}")
-        exo.seekTo(targetMs)
-        showAutoSkipUndoHint(segment = seg, undoToMs = undoToMs)
+        performPendingSkip(seg, posMs)
         return
     }
 
-    if (autoSkipSegments.isEmpty()) return
-    val windowEndMs = posMs + PlayerActivity.AUTO_SKIP_START_WINDOW_MS
     val candidate = findAutoSkipCandidate(autoSkipSegments, autoSkipHandledSegmentIds, posMs, windowEndMs) ?: return
 
     val delayMs = PlayerActivity.AUTO_SKIP_DELAY_MS
@@ -389,15 +400,14 @@ internal fun PlayerActivity.maybeStartAutoSkipSegments(
     cid: Long,
     playbackToken: Int,
 ) {
-    if (!BiliClient.prefs.playerAutoSkipSegmentsEnabled) return
     if (playbackToken != autoSkipToken) return
-    if (bvid.isBlank() || cid <= 0L) return
 
     autoSkipFetchJob?.cancel()
     autoSkipFetchJob = null
 
     val clipSegments = extractClipInfoSegmentsFromPlayStream(playStream)
     setAutoSkipSegments(playbackToken, clipSegments)
+    if (!BiliClient.prefs.playerAutoSkipSegmentsEnabled || bvid.isBlank() || cid <= 0L) return
 
     autoSkipFetchJob =
         lifecycleScope.launch {
@@ -465,8 +475,34 @@ internal fun buildAutoSkipSegmentMarks(segments: List<SkipSegment>, durationMs: 
             if (end <= start) return@mapNotNull null
             val e = (end.toFloat() / durF).coerceIn(0f, 1f)
             if (e <= s) return@mapNotNull null
-            SegmentMark(startFraction = s, endFraction = e, style = SegmentMarkStyle.SKIP)
+            SegmentMark(startFraction = s, endFraction = e, style = SegmentMarkStyle.SKIP, color = skipCategoryColor(seg.category))
         }
+    }
+}
+
+private fun skipCategoryColor(category: String?): Int =
+    when (SponsorBlockCategories.normalizeAutoSkipCategory(category)) {
+        SponsorBlockCategories.SPONSOR -> 0xDC00D664
+        SponsorBlockCategories.SELF_PROMO -> 0xDCFFE033
+        SponsorBlockCategories.EXCLUSIVE_ACCESS -> 0xDCBE81FF
+        SponsorBlockCategories.INTERACTION -> 0xDCFF60A8
+        SponsorBlockCategories.INTRO -> 0xDC18D7EC
+        SponsorBlockCategories.OUTRO -> 0xDC5286FF
+        SponsorBlockCategories.PREVIEW -> 0xDC55F5BE
+        SponsorBlockCategories.FILLER -> 0xDCFF9145
+        SponsorBlockCategories.MUSIC_OFF_TOPIC -> 0xDCFF5757
+        else -> 0xDCE0E0E0
+    }.toInt()
+
+internal fun rearmRepeatableSegments(
+    segments: List<SkipSegment>,
+    handledSegmentIds: MutableSet<String>,
+    posMs: Long,
+    windowEndMs: Long,
+) {
+    if (handledSegmentIds.isEmpty()) return
+    for (seg in segments) {
+        if (seg.mode != AutoSkipMode.ONCE && !seg.inSkipWindow(posMs, windowEndMs)) handledSegmentIds.remove(seg.id)
     }
 }
 
@@ -476,16 +512,7 @@ internal fun findAutoSkipCandidate(
     posMs: Long,
     windowEndMs: Long,
 ): SkipSegment? =
-    segments.firstOrNull { seg ->
-        if (handledSegmentIds.contains(seg.id)) return@firstOrNull false
-        if (!seg.isAutoSkippable()) return@firstOrNull false
-        when {
-            posMs >= seg.startMs && posMs < seg.endMs -> true
-            seg.startMs in posMs..windowEndMs -> true
-            seg.startMs > windowEndMs -> false
-            else -> false
-        }
-    }
+    segments.firstOrNull { it.id !in handledSegmentIds && it.inSkipWindow(posMs, windowEndMs) }
 
 internal fun mergeAutoSkipSegments(
     clipSegments: List<SkipSegment>,
@@ -512,10 +539,13 @@ internal fun mergeAutoSkipSegments(
 
 internal fun PlayerActivity.setAutoSkipSegments(token: Int, segments: List<SkipSegment>) {
     if (token != autoSkipToken) return
+    val prefs = BiliClient.prefs
     autoSkipSegments =
         filterAutoSkipSegments(
             segments = segments,
-            selectedCategories = BiliClient.prefs.playerAutoSkipSegmentCategories,
+            communityModes = if (prefs.playerAutoSkipSegmentsEnabled) prefs.playerAutoSkipModes else null,
+            skipPgcIntro = prefs.playerSkipPgcIntro,
+            skipPgcOutro = prefs.playerSkipPgcOutro,
         ).sortedBy { it.startMs }
     autoSkipMarkersDirty = true
     trace?.log("skipseg:set", "count=${autoSkipSegments.size}")
@@ -523,14 +553,21 @@ internal fun PlayerActivity.setAutoSkipSegments(token: Int, segments: List<SkipS
 
 internal fun filterAutoSkipSegments(
     segments: List<SkipSegment>,
-    selectedCategories: Collection<String>,
-): List<SkipSegment> {
-    val selected = SponsorBlockCategories.normalizeSelectedAutoSkipCategories(selectedCategories).toSet()
-    return segments.filter { segment ->
-        !segment.isAutoSkippable() ||
-            SponsorBlockCategories.normalizeAutoSkipCategory(segment.category) in selected
+    communityModes: Map<String, AutoSkipMode>?,
+    skipPgcIntro: Boolean = false,
+    skipPgcOutro: Boolean = false,
+): List<SkipSegment> =
+    segments.mapNotNull { segment ->
+        val key = SponsorBlockCategories.normalizeAutoSkipCategory(segment.category)
+        if (segment.source == "pgc_clip") {
+            val enabled = (skipPgcIntro && key == SponsorBlockCategories.INTRO) || (skipPgcOutro && key == SponsorBlockCategories.OUTRO)
+            return@mapNotNull if (enabled) segment.copy(mode = AutoSkipMode.ONCE) else null
+        }
+        if (communityModes == null) return@mapNotNull null
+        if (segment.isPoi()) return@mapNotNull segment
+        val mode = communityModes[key] ?: AutoSkipMode.DISABLED
+        if (mode == AutoSkipMode.DISABLED) null else segment.copy(mode = mode)
     }
-}
 
 internal fun PlayerActivity.extractResumeCandidateFromPlayStream(playStream: VideoPlayStream): ResumeCandidate? {
     val resume = playStream.resume ?: return null

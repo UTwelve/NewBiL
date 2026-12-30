@@ -150,6 +150,8 @@ class PlayerActivity : BaseActivity() {
     internal var autoSkipUndoHintText: String? = null
     internal var autoSkipUndoDeadlineElapsedMs: Long = 0L
     internal var autoSkipUndoTargetMs: Long = -1L
+    internal var autoSkipUndoSegmentId: String? = null
+    private var manualSkipKeyCode: Int? = null
     internal var autoNextHintVisible: Boolean = false
     internal var autoNextHintText: String? = null
     internal var autoNextAfterEndedArmed: Boolean = false
@@ -718,7 +720,7 @@ class PlayerActivity : BaseActivity() {
         resetBufferingOverlayState()
         binding.tvSeekHint.visibility = View.GONE
         binding.tvSeekHint.setOnClickListener {
-            if (!tryRollbackAutoSkipOnBack()) {
+            if (!tryManualSkip() && !tryRollbackAutoSkipOnBack()) {
                 tryRollbackAutoResumeOnBack()
             }
         }
@@ -1435,6 +1437,11 @@ class PlayerActivity : BaseActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val keyCode = event.keyCode
+        if (manualSkipKeyCode == keyCode) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) return true
+            manualSkipKeyCode = null
+            if (event.action == KeyEvent.ACTION_UP) return true
+        }
 
         if (dispatchCommentImageViewerKey(event)) return true
 
@@ -1689,6 +1696,10 @@ class PlayerActivity : BaseActivity() {
             KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_BUTTON_A,
             -> {
+                if (event.repeatCount == 0 && osdMode == OsdMode.Hidden && !isSidePanelVisible() && tryManualSkip()) {
+                    manualSkipKeyCode = keyCode
+                    return true
+                }
                 if (!isSidePanelVisible() && binding.seekProgress.isFocused) {
                     if (event.repeatCount == 0) {
                         togglePlayPauseFromUser()
@@ -3093,7 +3104,7 @@ class PlayerActivity : BaseActivity() {
                 .filter { it.isNotBlank() }
                 .distinct()
                 .map { Uri.parse(it) }
-        if (uris.size <= 1) return upstream
+        if (uris.isEmpty()) return upstream
         return CdnFailoverDataSourceFactory(upstreamFactory = upstream, state = CdnFailoverState(kind = kind, candidates = uris))
     }
 

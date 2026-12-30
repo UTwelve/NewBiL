@@ -29,7 +29,13 @@ object ImageLoader {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
-    fun loadInto(view: ImageView, url: String?, maxDecodeWidthPx: Int = 0, preferRgb565: Boolean = false) {
+    fun loadInto(
+        view: ImageView,
+        url: String?,
+        maxDecodeWidthPx: Int = 0,
+        preferRgb565: Boolean = false,
+        fetchBytes: suspend (String) -> ByteArray = { BiliClient.getBytes(it) },
+    ) {
         val normalized = normalizeImageUrl(url)
 
         if (normalized == null) {
@@ -65,7 +71,7 @@ object ImageLoader {
         if (view.drawable !== placeholder) view.setImageDrawable(placeholder)
         val job = scope.launch {
             try {
-                val bytes = withContext(ioDispatcher) { BiliClient.getBytes(normalized) }
+                val bytes = withContext(ioDispatcher) { fetchBytes(normalized) }
                 val targetMaxWidth = if (maxDecodeWidthPx > 0) maxDecodeWidthPx else resolveTargetMaxWidth(view)
                 val bmp = withContext(decodeDispatcher) { decodeSampledBitmap(bytes, targetMaxWidth, preferRgb565) }
                 if (bmp != null) {

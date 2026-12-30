@@ -355,7 +355,7 @@ internal class ExoPlayerEngine(
             is PlaybackSource.Live -> {
                 val url = source.url.trim()
                 val uri = Uri.parse(url)
-                val factory = createCdnFactory(DebugStreamKind.MAIN, urlCandidates = listOf(url))
+                val factory = createCdnFactory(DebugStreamKind.MAIN)
 
                 val isM3u8 = url.substringBefore('?').trim().lowercase(Locale.US).endsWith(".m3u8")
                 if (isM3u8) {
@@ -441,7 +441,7 @@ internal class ExoPlayerEngine(
                 .filter { it.isNotBlank() }
                 .distinct()
                 .map { Uri.parse(it) }
-        if (uris.size <= 1) return upstream
+        if (uris.isEmpty()) return upstream
         return CdnFailoverDataSourceFactory(upstreamFactory = upstream, state = CdnFailoverState(kind = kind, candidates = uris))
     }
 

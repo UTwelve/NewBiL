@@ -1,6 +1,7 @@
 package blbl.cat3399.core.api.video
 
 import blbl.cat3399.core.api.BiliApiSource
+import kotlin.math.roundToLong
 
 data class VideoPlayStream(
     val source: BiliApiSource,
@@ -118,6 +119,28 @@ data class VideoPlayClipSegment(
     val startMs: Long,
     val endMs: Long,
 )
+
+internal fun pgcClipSegment(
+    clipType: String,
+    start: Double,
+    end: Double,
+    durationMs: Long?,
+): VideoPlayClipSegment? {
+    val category = when (clipType) {
+        "CLIP_TYPE_OP", "1" -> "intro"
+        "CLIP_TYPE_ED", "2" -> "outro"
+        else -> return null
+    }
+    if (!start.isFinite() || !end.isFinite() || start < 0 || end <= start) return null
+    // Official times are seconds. Only accept legacy millisecond pairs when seconds cannot fit the video.
+    val millis = durationMs != null && end >= 10_000 && end * 1_000 > durationMs
+    val scale = if (millis) 1.0 else 1_000.0
+    if (end * scale >= Long.MAX_VALUE.toDouble()) return null
+    val startMs = (start * scale).roundToLong()
+    val endMs = (end * scale).roundToLong()
+    if (endMs <= startMs || (durationMs != null && endMs > durationMs)) return null
+    return VideoPlayClipSegment(category, startMs, endMs)
+}
 
 data class VideoPlayResume(
     val rawTime: Long,

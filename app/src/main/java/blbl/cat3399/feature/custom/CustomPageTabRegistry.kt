@@ -4,6 +4,7 @@ import androidx.fragment.app.Fragment
 import blbl.cat3399.core.net.BiliClient
 import blbl.cat3399.core.prefs.CustomPageConfig
 import blbl.cat3399.core.prefs.CustomPageTabConfig
+import blbl.cat3399.feature.bgm.BgmCalendarFragment
 import blbl.cat3399.feature.category.CategoryZones
 import blbl.cat3399.feature.home.PgcRecommendGridFragment
 import blbl.cat3399.feature.live.LiveGridFragment
@@ -45,6 +46,7 @@ object CustomPageTabRegistry {
     const val TYPE_HOME_POPULAR = "home_popular"
     const val TYPE_HOME_BANGUMI = "home_bangumi"
     const val TYPE_HOME_CINEMA = "home_cinema"
+    const val TYPE_BGM_CALENDAR = "bgm_calendar"
     const val TYPE_CATEGORY_ALL = "category_all"
     const val TYPE_CATEGORY_ZONE = "category_zone"
     const val TYPE_SEARCH_VIDEO = "search_video"
@@ -234,6 +236,7 @@ object CustomPageTabRegistry {
             add(CustomPageTabConfig(sourceType = TYPE_HOME_POPULAR))
             add(CustomPageTabConfig(sourceType = TYPE_HOME_BANGUMI))
             add(CustomPageTabConfig(sourceType = TYPE_HOME_CINEMA))
+            add(CustomPageTabConfig(sourceType = TYPE_BGM_CALENDAR))
             add(CustomPageTabConfig(sourceType = TYPE_CATEGORY_ALL))
             CategoryZones.defaultZones
                 .mapNotNull { zone ->
@@ -293,6 +296,16 @@ object CustomPageTabRegistry {
                     groupKey = GROUP_RECOMMEND,
                     itemOrder = 40,
                     createFragment = { PgcRecommendGridFragment.newCinema() },
+                )
+
+            TYPE_BGM_CALENDAR ->
+                Descriptor(
+                    stableKey = TYPE_BGM_CALENDAR,
+                    managerLabel = "推荐-Bangumi 追番",
+                    tabTitle = "Bangumi 追番",
+                    groupKey = GROUP_RECOMMEND,
+                    itemOrder = 50,
+                    createFragment = { BgmCalendarFragment() },
                 )
 
             TYPE_CATEGORY_ALL -> {

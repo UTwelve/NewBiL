@@ -2,6 +2,7 @@ package blbl.cat3399.feature.player
 
 import blbl.cat3399.core.api.video.VideoMediaRequestProfile
 import blbl.cat3399.core.prefs.AppPrefs
+import blbl.cat3399.core.prefs.AutoSkipMode
 import blbl.cat3399.feature.player.danmaku.DanmakuSessionSettings
 import blbl.cat3399.feature.player.danmaku.DanmakuFontWeight
 import blbl.cat3399.feature.player.danmaku.DanmakuLaneDensity
@@ -12,6 +13,7 @@ data class SegmentMark(
     val startFraction: Float,
     val endFraction: Float,
     val style: SegmentMarkStyle = SegmentMarkStyle.SKIP,
+    val color: Int = 0xCC41B6FF.toInt(),
 )
 
 enum class SegmentMarkStyle {
@@ -121,6 +123,7 @@ internal data class SkipSegment(
     val category: String?,
     val source: String,
     val actionType: String? = null,
+    val mode: AutoSkipMode = AutoSkipMode.ONCE,
 )
 
 internal fun SkipSegment.isPoi(): Boolean {
@@ -129,7 +132,14 @@ internal fun SkipSegment.isPoi(): Boolean {
     return category?.trim().equals("poi_highlight", ignoreCase = true)
 }
 
-internal fun SkipSegment.isAutoSkippable(): Boolean = !isPoi() && endMs > startMs
+internal fun SkipSegment.inSkipWindow(posMs: Long, windowEndMs: Long): Boolean {
+    if (isPoi() || endMs <= startMs || posMs >= endMs) return false
+    return when (mode) {
+        AutoSkipMode.ALWAYS, AutoSkipMode.ONCE -> startMs <= windowEndMs
+        AutoSkipMode.MANUAL -> startMs <= posMs
+        AutoSkipMode.MARK_ONLY, AutoSkipMode.DISABLED -> false
+    }
+}
 
 internal data class PendingAutoSkip(
     val token: Int,
