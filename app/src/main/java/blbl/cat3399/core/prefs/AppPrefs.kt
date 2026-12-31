@@ -148,8 +148,21 @@ class AppPrefs internal constructor(
         get() = prefs.getBoolean(KEY_AUTO_UPDATE_CHECK_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_UPDATE_CHECK_ENABLED, value).apply()
 
-    // A shared config import must not silently opt this device into a third-party mirror.
+    // A shared config import must not opt this device into prereleases or a third-party mirror.
     private val updatePrefs by lazy { appContext.getSharedPreferences("newbil_updates", Context.MODE_PRIVATE) }
+
+    // The main screen can remain alive across multiple channel changes, even a round trip.
+    var updateChannelRevision: Long = 0
+        private set
+
+    var includePrereleases: Boolean
+        get() = updatePrefs.getBoolean("includePrereleases", false)
+        set(value) {
+            if (includePrereleases == value) return
+            updatePrefs.edit().putBoolean("includePrereleases", value).apply()
+            updateChannelRevision++
+        }
+
     var updateMirror: String
         get() = updatePrefs.getString("mirror", "").orEmpty()
         set(value) = updatePrefs.edit().putString("mirror", value).apply()

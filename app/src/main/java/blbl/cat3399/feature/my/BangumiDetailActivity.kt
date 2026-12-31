@@ -92,7 +92,7 @@ class BangumiDetailActivity : BaseActivity() {
         )
 
         if (seasonIdArg == null && epIdArg == null) {
-            AppToast.show(this, "缺少 seasonId/epId")
+            AppToast.show(this, "缺少剧集信息，无法查看详情")
             finish()
             return
         }
@@ -394,7 +394,7 @@ class BangumiDetailActivity : BaseActivity() {
         }
         val seasonId = resolvedSeasonId ?: seasonIdArg
         if (seasonId == null || seasonId <= 0L) {
-            AppToast.show(this, "缺少 seasonId")
+            AppToast.show(this, "缺少剧集信息，无法更改追看状态")
             return
         }
         val followed = isFollowed == true
@@ -436,13 +436,13 @@ class BangumiDetailActivity : BaseActivity() {
     ) {
         val seasonId = resolvedSeasonId ?: seasonIdArg
         if (seasonId == null || seasonId <= 0L) {
-            AppToast.show(this, "缺少 seasonId")
+            AppToast.show(this, "缺少剧集信息，无法播放")
             return
         }
         val bvid = card.bvid.trim()
         val cid = card.cid ?: -1L
         if (bvid.isBlank() || cid <= 0L) {
-            AppToast.show(this, "缺少播放信息（bvid/cid）")
+            AppToast.show(this, "播放信息不完整，无法播放")
             return
         }
 

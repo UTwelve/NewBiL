@@ -796,7 +796,7 @@ class PlayerActivity : BaseActivity() {
             pendingIntentResumeEpId = epIdExtra
         }
         if (currentBvid.isBlank() && currentAid == null) {
-            AppToast.show(this, "缺少 bvid/aid")
+            AppToast.show(this, "缺少视频编号")
             finish()
             return
         }
@@ -918,6 +918,10 @@ class PlayerActivity : BaseActivity() {
                 override fun onPlayerError(error: Throwable) {
                     resetBufferingOverlayState()
                     if (shouldSuppressPlayerError(error)) return
+                    pendingResolutionSuccessHintQn?.let { target ->
+                        val code = (error as? PlaybackException)?.errorCodeName ?: "播放异常"
+                        debug.lastQualityFailure = "${qnLabel(target)}：$code"
+                    }
                     pendingResolutionSuccessHintQn = null
                     AppLog.e("Player", "onPlayerError", error)
                     val playbackException = error as? PlaybackException
@@ -2035,7 +2039,7 @@ class PlayerActivity : BaseActivity() {
         val bvid = currentBvid.trim()
         val aid = currentAid?.takeIf { it > 0L }
         if (bvid.isBlank() && aid == null) {
-            AppToast.show(this, "缺少 bvid/aid")
+            AppToast.show(this, "缺少视频编号")
             return
         }
 
@@ -3184,6 +3188,7 @@ class PlayerActivity : BaseActivity() {
                 if (legacyQuality != null) {
                     if (playbackToken != autoResumeToken || engine !== player || legacyQuality.qn != effectiveTargetQn()) return@launch
                     if (playable !is Playable.Dash || !legacyQuality.accepts(playable.qn, playable.codecid)) {
+                        debug.lastQualityFailure = "${qnLabel(legacyQuality.qn)}：未找到匹配的画质"
                         AppToast.show(this@PlayerActivity, "未找到匹配的画质，保留当前播放")
                         return@launch
                     }
@@ -3267,10 +3272,16 @@ class PlayerActivity : BaseActivity() {
                 engine.prepare()
                 (engine as? ExoPlayerEngine)?.exoPlayer?.let { applySubtitleEnabled(it) }
                 engine.playWhenReady = playAfterReload
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (t: Throwable) {
+                if (playbackToken != autoResumeToken || engine !== player) return@launch
+                if (reason.startsWith("quality_select_rejected_qn_")) {
+                    debug.lastQualityFailure = "${qnLabel(effectiveTargetQn())}：重新加载失败"
+                }
                 AppLog.e("Player", "reloadStream failed", t)
                 if (!handlePlayUrlErrorIfNeeded(t)) {
-                    AppToast.show(this@PlayerActivity, "切换失败：${t.message?.takeIf { it.isNotBlank() } ?: "未知错误"}")
+                    AppToast.show(this@PlayerActivity, "切换失败，请稍后重试")
                 }
             }
         }

@@ -48,11 +48,16 @@ internal class VolumeBalanceAudioProcessor(
         return if (stale || sample < 0) null else sample / 32768f
     }
 
+    fun stopPeak() {
+        debugUntil = 0L
+        debugPeak.set(-1)
+    }
+
     private fun observePcm(out: ByteBuffer) {
         val until = debugUntil
         if (until == 0L || System.nanoTime() > until) return
         val peak = pcmPeak(out, inputEncoding == C.ENCODING_PCM_FLOAT)
-        if (peak > debugPeak.get()) debugPeak.set(peak)
+        if (until == debugUntil && peak > debugPeak.get()) debugPeak.set(peak)
     }
 
     init {

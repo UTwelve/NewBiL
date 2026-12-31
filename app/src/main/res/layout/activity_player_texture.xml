@@ -839,33 +839,49 @@
         app:layout_constraintBottom_toTopOf="@id/barrier_player_bottom_overlay_top"
         app:layout_constraintStart_toStartOf="parent" />
 
-    <TextView
-        android:id="@+id/tv_debug"
+    <!-- The panels are end-aligned, so a gone panel contributes the screen edge. -->
+    <androidx.constraintlayout.widget.Barrier
+        android:id="@+id/barrier_debug_end"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:barrierAllowsGoneWidgets="true"
+        app:barrierDirection="start"
+        app:constraint_referenced_ids="settings_panel,comments_panel,player_info_panel" />
+
+    <LinearLayout
+        android:id="@+id/debug_overlay"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="10dp"
-        android:layout_marginTop="10dp"
-        android:layout_marginEnd="4dp"
-        android:background="@color/player_overlay_bg"
-        android:padding="8dp"
-        android:textColor="?attr/colorOnSurface"
-        android:textSize="12sp"
+        android:layout_margin="10dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal"
         android:visibility="gone"
-        app:layout_constraintEnd_toStartOf="@id/video_histogram"
+        app:layout_constrainedHeight="true"
+        app:layout_constraintBottom_toTopOf="@id/tv_seek_hint"
+        app:layout_constraintEnd_toStartOf="@id/barrier_debug_end"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintVertical_bias="0">
 
-    <blbl.cat3399.feature.player.VideoHistogramView
-        android:id="@+id/video_histogram"
-        android:layout_width="0dp"
-        android:layout_height="148dp"
-        android:layout_marginEnd="10dp"
-        android:background="@color/player_overlay_bg"
-        android:importantForAccessibility="no"
-        android:visibility="gone"
-        app:layout_constraintWidth_percent="0.29"
-        app:layout_constraintEnd_toEndOf="@id/player_view"
-        app:layout_constraintTop_toTopOf="@id/tv_debug" />
+        <TextView
+            android:id="@+id/tv_debug"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:width="372dp"
+            android:background="@drawable/bg_player_debug"
+            android:lineSpacingExtra="2dp"
+            android:padding="10dp"
+            android:textColor="@color/blbl_text_on_media"
+            android:textSize="13sp" />
+
+        <blbl.cat3399.feature.player.VideoHistogramView
+            android:id="@+id/video_histogram"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_player_debug"
+            android:importantForAccessibility="no" />
+    </LinearLayout>
 
     <androidx.constraintlayout.widget.Barrier
         android:id="@+id/barrier_live_super_chat_top"
@@ -873,7 +889,7 @@
         android:layout_height="wrap_content"
         app:barrierAllowsGoneWidgets="true"
         app:barrierDirection="bottom"
-        app:constraint_referenced_ids="tv_debug,video_histogram" />
+        app:constraint_referenced_ids="debug_overlay" />
 
     <TextView
         android:id="@+id/tv_seek_hint"
@@ -890,8 +906,9 @@
         android:textColor="#F5F5F7"
         android:textSize="@dimen/player_seek_hint_text_size"
         android:visibility="gone"
+        app:layout_constrainedWidth="true"
         app:layout_constraintBottom_toTopOf="@id/barrier_player_bottom_overlay_top"
-        app:layout_constraintEnd_toEndOf="@id/player_view"
+        app:layout_constraintEnd_toStartOf="@id/barrier_debug_end"
         app:layout_constraintStart_toStartOf="@id/player_view" />
 
     <View

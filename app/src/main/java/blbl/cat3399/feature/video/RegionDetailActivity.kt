@@ -56,7 +56,7 @@ class RegionDetailActivity : BaseActivity() {
         Immersive.apply(this, BiliClient.prefs.fullscreenEnabled)
 
         if (rid <= 0) {
-            AppToast.show(this, "缺少 rid")
+            AppToast.show(this, "缺少分区编号，无法查看分区")
             finish()
             return
         }

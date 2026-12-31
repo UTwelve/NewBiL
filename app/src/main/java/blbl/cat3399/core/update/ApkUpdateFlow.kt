@@ -40,7 +40,7 @@ object ApkUpdateFlow {
         onDismiss: (() -> Unit)? = null,
         onUpdate: (ApkUpdater.RemoteUpdate) -> Unit,
     ): PopupHandle? {
-        val versions = update.versions.ifEmpty { listOf(update) }.filter { ApkUpdater.isRemoteNewer(it.versionName) }
+        val versions = update.availableVersions(BiliClient.prefs.includePrereleases)
         if (versions.isEmpty()) return null
         var selectedIndex = 0
         var selectedUpdate = versions[selectedIndex]
@@ -50,13 +50,13 @@ object ApkUpdateFlow {
         fun renderSelectedVersion() {
             selectedUpdate = versions[selectedIndex]
             val titlePrefix = if (selectedIndex == 0) "发现新版本" else "版本"
-            titleView?.text = "$titlePrefix ${selectedUpdate.versionName}"
+            titleView?.text = "$titlePrefix ${selectedUpdate.displayVersion}"
             changelogView?.text = selectedUpdate.displayChangelog
         }
 
         return AppPopup.custom(
             context = activity,
-            title = "发现新版本 ${update.versionName}",
+            title = "发现新版本 ${update.displayVersion}",
             cancelable = true,
             actions =
                 listOf(
@@ -138,6 +138,10 @@ object ApkUpdateFlow {
     }
 
     fun startDownloadAndInstall(activity: ComponentActivity, update: ApkUpdater.RemoteUpdate): Job? {
+        if (update.prerelease && !BiliClient.prefs.includePrereleases) {
+            AppToast.show(activity, "更新渠道已变更，请重新检查更新")
+            return null
+        }
         if (!ApkUpdater.isRemoteNewer(update.versionName)) {
             AppToast.show(activity, "不支持重复安装或降级")
             return null
@@ -159,7 +163,7 @@ object ApkUpdateFlow {
             AppPopup.progress(
                 context = activity,
                 title = "下载更新",
-                status = "准备下载 v${update.versionName}…",
+                status = "准备下载 v${update.displayVersion}…",
                 negativeText = "取消",
                 cancelable = true,
                 onNegative = { pending?.cancel() },
@@ -197,7 +201,7 @@ object ApkUpdateFlow {
                     activity.lifecycle.withResumed { ensureActive() }
                     popup.updateStatus("请在系统设置中允许 NewBiL 安装应用…")
                     if (!hasInstallPermission(activity)) {
-                        AppToast.showLong(activity, "未获得安装权限，已取消安装。再次点击可复用缓存。")
+                        AppToast.showLong(activity, "未获得安装权限，已取消安装。重试时可使用已下载的安装包。")
                         return@launch
                     }
                     activity.lifecycle.withResumed { ensureActive() }

@@ -7,14 +7,19 @@ import blbl.cat3399.feature.player.engine.BlblPlayerEngine
 import blbl.cat3399.feature.player.engine.ExoPlayerEngine
 import blbl.cat3399.feature.player.engine.IjkPlayerEngine
 
-internal fun playbackAudioDebug(engine: BlblPlayerEngine): String =
+internal data class PlaybackAudioDebug(val details: String, val output: String) {
+    // Both engines use formatPlaybackAudio: the first line describes the input only.
+    val input: String get() = details.substringBefore('\n').removePrefix("音轨 ")
+}
+
+internal fun playbackAudioDebug(engine: BlblPlayerEngine): PlaybackAudioDebug =
     when (engine) {
-        is ExoPlayerEngine -> engine.audioDebugText()
-        is IjkPlayerEngine -> engine.audioDebugText() + " · Ijk 仅解码，不支持直通"
-        else -> "音轨 未知"
+        is ExoPlayerEngine -> engine.audioDebugInfo()
+        is IjkPlayerEngine -> PlaybackAudioDebug(engine.audioDebugText() + " · Ijk 仅解码，不支持直通", "Ijk 仅解码 · 不支持直通")
+        else -> PlaybackAudioDebug("音轨 未知", "未知")
     }
 
-private fun ExoPlayerEngine.audioDebugText(): String {
+private fun ExoPlayerEngine.audioDebugInfo(): PlaybackAudioDebug {
     val tracks = exoPlayer.currentTracks
     val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
     val selected = audio.firstOrNull { it.isSelected }
@@ -34,20 +39,22 @@ private fun ExoPlayerEngine.audioDebugText(): String {
             tracks.groups.isNotEmpty() -> "未发现音轨"
             else -> "音轨"
         }
-    return formatPlaybackAudio(
+    val output = when {
+        unsupported -> "无可用音频路径（${audioPolicy.mode.label}）"
+        selected == null -> null
+        else -> lastAudioOutput
+    }
+    val details = formatPlaybackAudio(
         codec = format?.sampleMimeType ?: format?.codecs,
         channels = format?.channelCount,
         sampleRate = format?.sampleRate,
         bitrate = format?.let { it.averageBitrate.takeIf { rate -> rate > 0 } ?: it.bitrate }?.toLong(),
         decoder = audioDecoderName,
-        output = when {
-            unsupported -> "无可用音频路径（${audioPolicy.mode.label}）"
-            selected == null -> null
-            else -> lastAudioOutput
-        },
+        output = output,
         error = lastAudioError,
         label = label,
     )
+    return PlaybackAudioDebug(details, output?.substringBefore('（') ?: "未知")
 }
 
 // Only display short codec identifiers, never arbitrary stream metadata or exception text.

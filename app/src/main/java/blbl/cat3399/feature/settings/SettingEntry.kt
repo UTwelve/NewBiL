@@ -121,6 +121,7 @@ enum class SettingId(
     LogTag("log_tag"),
     ExportLogs("export_logs"),
     AutoUpdateCheckEnabled("auto_update_check_enabled"),
+    UpdateChannel("update_channel"),
     UpdateMirror("update_mirror"),
     CheckUpdate("check_update"),
 

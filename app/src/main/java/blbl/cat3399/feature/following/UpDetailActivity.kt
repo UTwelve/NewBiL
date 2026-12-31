@@ -118,7 +118,7 @@ class UpDetailActivity : BaseActivity() {
         binding.swipeRefresh.isNestedScrollingEnabled = true
 
         if (mid <= 0L) {
-            AppToast.show(this, "无效的 UP 主 mid")
+            AppToast.show(this, "UP 主信息无效，无法查看主页")
             finish()
             return
         }

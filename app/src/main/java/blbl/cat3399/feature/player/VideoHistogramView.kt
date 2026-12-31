@@ -69,6 +69,20 @@ class VideoHistogramView @JvmOverloads constructor(
     private var status: String? = "等待视频帧"
     private var peakDb: Float? = null
 
+    // The preceding text gets first use of the space left by the side panel and seek hint.
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = resolveSize((224 * density).roundToInt(), widthMeasureSpec)
+        val h = resolveSize((154 * density).roundToInt(), heightMeasureSpec)
+        if (w < 180 * density || h < 132 * density) setMeasuredDimension(0, 0) else setMeasuredDimension(w, h)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w == 0 || h == 0) reset()
+    }
+
+    internal val canSample: Boolean get() = isShown && width > 0 && height > 0
+
     fun setAudioPeak(peak: Float?) {
         peakDb = peak?.let { if (it > 0f) 20f * log10(it) else Float.NEGATIVE_INFINITY }
         invalidate()
@@ -90,7 +104,7 @@ class VideoHistogramView @JvmOverloads constructor(
 
     // Only sample the app's video layer. Never copy the window, UI, or subtitles.
     fun sample(video: View?) {
-        if (pending || !isShown) return
+        if (pending || !canSample) return
         if (video == null || !video.isShown || video.width <= 0 || video.height <= 0) {
             status = "等待视频画面"
             invalidate()
@@ -100,7 +114,7 @@ class VideoHistogramView @JvmOverloads constructor(
         val target = bitmap ?: Bitmap.createBitmap(96, 54, Bitmap.Config.ARGB_8888).also { bitmap = it }
         fun finish(success: Boolean) {
             pending = false
-            if (token != generation || !isShown) return
+            if (token != generation || !canSample) return
             status = if (success) {
                 target.getPixels(pixels, 0, target.width, 0, 0, target.width, target.height)
                 if (pixels.all { it ushr 24 == 0 }) "当前视频层无法采样" else {
@@ -139,8 +153,8 @@ class VideoHistogramView @JvmOverloads constructor(
         paint.color = 0xfff1f4fb.toInt()
         val db = peakDb
         val meter = when {
-            db == null -> "PCM 峰值：无采样"
-            !db.isFinite() -> "PCM 静音"
+            db == null -> "PCM 峰值：未采样"
+            !db.isFinite() -> "PCM 峰值：0"
             else -> "PCM ${db.roundToInt()} dBFS"
         }
         canvas.drawText(meter, 0f, h + 16 * density, paint)

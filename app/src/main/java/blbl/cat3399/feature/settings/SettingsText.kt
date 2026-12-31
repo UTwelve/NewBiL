@@ -156,16 +156,16 @@ object SettingsText {
 
     fun mainBackFocusSchemeText(prefValue: String): String =
         when (prefValue) {
-            blbl.cat3399.core.prefs.AppPrefs.MAIN_BACK_FOCUS_SCHEME_B -> "回到Tab0内容区"
+            blbl.cat3399.core.prefs.AppPrefs.MAIN_BACK_FOCUS_SCHEME_B -> "回到首个标签页内容区"
             blbl.cat3399.core.prefs.AppPrefs.MAIN_BACK_FOCUS_SCHEME_C -> "回到侧边栏"
-            else -> "回到当前所属Tab"
+            else -> "回到当前标签页"
         }
 
     fun videoCardLongPressActionText(prefValue: String): String =
         when (prefValue) {
             blbl.cat3399.core.prefs.AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_WATCH_LATER -> "添加到稍后再看"
-            blbl.cat3399.core.prefs.AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_OPEN_DETAIL -> "进入详情页"
-            blbl.cat3399.core.prefs.AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_OPEN_UP -> "进入UP主页"
+            blbl.cat3399.core.prefs.AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_OPEN_DETAIL -> "查看视频详情"
+            blbl.cat3399.core.prefs.AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_OPEN_UP -> "查看 UP 主页"
             blbl.cat3399.core.prefs.AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_DISMISS -> "不感兴趣"
             else -> "手动选择"
         }
@@ -293,17 +293,17 @@ object SettingsText {
                     }
                 "${show}x"
             } else {
-                "-"
+                "未知"
             }
 
         return "${width}×${height} · 系统缩放 $scaleText"
     }
 
     fun ramText(context: Context): String {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return "-"
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return "未知"
         val mi = ActivityManager.MemoryInfo()
         am.getMemoryInfo(mi)
-        val total = mi.totalMem.takeIf { it > 0 } ?: return "-"
+        val total = mi.totalMem.takeIf { it > 0 } ?: return "未知"
         val avail = mi.availMem.coerceAtLeast(0)
         return "总${formatBytes(total)} 可用${formatBytes(avail)}"
     }

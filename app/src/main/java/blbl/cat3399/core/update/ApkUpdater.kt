@@ -37,6 +37,7 @@ object ApkUpdater {
     private const val RELEASES_URL = "https://api.github.com/repos/$REPOSITORY/releases"
     private const val RELEASES = "https://github.com/$REPOSITORY/releases"
     private const val MANIFEST = "$RELEASES/latest/download/NewBiL-update.json"
+    private const val MIRROR_NOTES = "版本信息来自镜像，安装前将核对应用签名、版本和文件摘要。"
     private const val MAX_METADATA = 1024L * 1024
     internal val mirrorPresets = listOf("https://ghproxy.net/", "https://gh-proxy.com/")
     private val assetHosts = setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com")
@@ -97,9 +98,20 @@ object ApkUpdater {
         val sha256: String? = null,
         val versionCode: Long? = null,
         val officialDigest: Boolean = false,
+        val prerelease: Boolean = false,
     ) {
+        val displayVersion: String
+            get() = if (prerelease) "$versionName（测试版）" else versionName
+
         val displayChangelog: String
             get() = changelog.ifBlank { "暂无更新日志" }
+
+        internal fun availableVersions(includePrereleases: Boolean, current: String = BuildConfig.VERSION_NAME): List<RemoteUpdate> {
+            if (prerelease && !includePrereleases) return emptyList()
+            return versions.ifEmpty { listOf(this) }.filter {
+                (includePrereleases || !it.prerelease) && isRemoteNewer(it.versionName, current)
+            }
+        }
     }
 
     fun markStarted(nowMs: Long = System.currentTimeMillis()) {
@@ -124,11 +136,22 @@ object ApkUpdater {
         return "$RELEASES/download/v$version/NewBiL-v$version$suffix.apk"
     }
 
-    internal fun sources(mirror: String, version: String? = null, debug: Boolean = BuildConfig.DEBUG, automatic: Boolean = false): List<String> {
-        if (version == null && debug) return listOf(RELEASES_URL)
-        val direct = if (version == null) MANIFEST else apkUrlFor(version, debug)
+    internal fun sources(
+        mirror: String,
+        version: String? = null,
+        debug: Boolean = BuildConfig.DEBUG,
+        automatic: Boolean = false,
+        includePrereleases: Boolean = false,
+    ): List<String> {
+        // GitHub's /latest manifest can never establish the latest prerelease.
+        val direct = when {
+            version != null -> apkUrlFor(version, debug)
+            includePrereleases -> RELEASES_URL
+            debug -> return listOf(RELEASES_URL)
+            else -> MANIFEST
+        }
         return buildList {
-            if (version == null) add(RELEASES_URL)
+            if (direct == MANIFEST) add(RELEASES_URL)
             add(direct)
             if (automatic) mirrorPresets.forEach { add(it + direct) }
             mirrorPrefix(mirror)?.let { add(it + direct) }
@@ -137,7 +160,7 @@ object ApkUpdater {
 
     internal fun allowedRedirect(origin: HttpUrl, next: HttpUrl): Boolean {
         if (!next.isHttps || next.port != 443 || next.username.isNotEmpty() || next.password.isNotEmpty()) return false
-        if (origin.host == "api.github.com") return false
+        if (origin.host == "api.github.com" || origin.encodedPath.startsWith("/https://api.github.com/")) return false
         // GitHub's signed asset URLs are opaque. All other hops must keep the chosen asset.
         if (next.host in assetHosts) return true
         if (origin.host == next.host && origin.encodedPath.startsWith("/https://github.com/") &&
@@ -210,48 +233,78 @@ object ApkUpdater {
         throw failure ?: IOException("没有可用的更新源")
     }
 
-    private suspend fun readMetadata(url: String): RemoteUpdate = read(url, metadata = true) { response ->
+    private suspend fun readMetadata(url: String): String = read(url, metadata = true) { response ->
         val body = response.body ?: throw IOException("更新内容为空")
         check(body.contentLength() <= MAX_METADATA && !body.source().request(MAX_METADATA + 1))
-        val raw = body.string()
-        if (url == RELEASES_URL) parseReleases(raw) else parseManifest(raw, mirrored = url != MANIFEST)
+        body.string()
     }
 
-    suspend fun fetchLatestUpdate(): RemoteUpdate = withContext(Dispatchers.IO) {
-        try {
-            val prefs = BiliClient.prefs
-            val automatic = prefs.autoUpdateMirror
-            val urls = sources(prefs.updateMirror, automatic = automatic)
-            if (!automatic || urls.size == 1) return@withContext firstAvailable(urls, ::readMetadata)
-            firstAvailable(urls.take(2)) { url ->
-                if (url == RELEASES_URL) return@firstAvailable readMetadata(url)
-                val manifests = probeSources(urls.drop(1), ::readMetadata)
-                // A faster third party cannot override an available official digest.
-                manifests.firstOrNull { it.url == MANIFEST }?.value ?: manifests.firstNotNullOf { it.value }
+    suspend fun fetchLatestUpdate(): RemoteUpdate {
+        val prefs = BiliClient.prefs
+        val includePrereleases = prefs.includePrereleases
+        return withContext(Dispatchers.IO) {
+            try {
+                fetchFromSources(prefs.updateMirror, prefs.autoUpdateMirror, includePrereleases, BuildConfig.DEBUG, ::readMetadata)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                if (includePrereleases) throw IOException("无法获取测试版列表，请检查网络或选择支持 GitHub API 的镜像")
+                throw IOException("无法获取更新，请检查网络或设置 GitHub 更新镜像")
             }
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            throw IOException("无法获取更新，请检查网络或设置 GitHub 更新镜像")
         }
     }
 
+    internal suspend fun fetchFromSources(
+        mirror: String,
+        automatic: Boolean,
+        includePrereleases: Boolean,
+        debug: Boolean,
+        readRaw: suspend (String) -> String,
+    ): RemoteUpdate {
+        val urls = sources(mirror, debug = debug, automatic = automatic, includePrereleases = includePrereleases)
+        suspend fun load(url: String) = parseMetadata(readRaw(url), url, includePrereleases, debug)
+        if (!automatic || urls.size == 1) return firstAvailable(urls, ::load)
+        return firstAvailable(urls.take(2)) { url ->
+            if (url == RELEASES_URL) return@firstAvailable load(url)
+            val results = probeSources(urls.drop(1), ::load)
+            // A faster third party cannot override an available official digest.
+            results.firstOrNull { it.url == MANIFEST }?.value ?: results.firstNotNullOf { it.value }
+        }
+    }
+
+    private fun parseMetadata(raw: String, url: String, includePrereleases: Boolean, debug: Boolean): RemoteUpdate =
+        if (url == RELEASES_URL || includePrereleases) {
+            parseReleases(raw, debug, includePrereleases, mirrored = url != RELEASES_URL)
+        } else {
+            parseManifest(raw, mirrored = url != MANIFEST)
+        }
+
     internal fun parseManifest(raw: String, mirrored: Boolean): RemoteUpdate {
         val manifest = JSONObject(raw)
+        require(!manifest.has("draft") || manifest.opt("draft") == false)
+        require(!manifest.has("prerelease") || manifest.opt("prerelease") == false)
         val version = manifest.getString("version")
         val code = manifest.get("versionCode")
         val hash = manifest.getString("sha256")
         require(validVersion(version) && code is Int && code > 0 && digest.matches(hash))
-        val notes = if (mirrored) "版本信息来自镜像，安装前将核对应用签名、版本和文件摘要。" else manifest.optString("changelog").trim()
+        val notes = if (mirrored) MIRROR_NOTES else manifest.optString("changelog").trim()
         val update = RemoteUpdate(version, notes, sha256 = hash.lowercase(), versionCode = code.toLong(), officialDigest = !mirrored)
         return update.copy(versions = listOf(update))
     }
 
-    internal fun parseReleases(raw: String, debug: Boolean = BuildConfig.DEBUG): RemoteUpdate {
+    internal fun parseReleases(
+        raw: String,
+        debug: Boolean = BuildConfig.DEBUG,
+        includePrereleases: Boolean = false,
+        mirrored: Boolean = false,
+    ): RemoteUpdate {
         val releases = JSONArray(raw)
         val versions = (0 until releases.length()).mapNotNull { i ->
             val release = releases.getJSONObject(i)
-            if (release.optBoolean("draft") || release.optBoolean("prerelease")) return@mapNotNull null
+            if (release.has("draft") && release.opt("draft") != false) return@mapNotNull null
+            if (release.has("prerelease") && release.opt("prerelease") !is Boolean) return@mapNotNull null
+            val prerelease = release.optBoolean("prerelease")
+            if (prerelease && !includePrereleases) return@mapNotNull null
             val tag = release.optString("tag_name")
             val version = tag.removePrefix("v")
             if (!tag.startsWith("v") || !validVersion(version)) return@mapNotNull null
@@ -265,11 +318,20 @@ object ApkUpdater {
                 require(value.startsWith("sha256:") && digest.matches(value.substringAfter(':')))
                 value.substringAfter(':').lowercase()
             }
+            if (mirrored) {
+                // A proxy must provide a digest but cannot authorize resume or supply release notes.
+                if (hash == null || !release.has("draft") || !release.has("prerelease")) return@mapNotNull null
+                return@mapNotNull RemoteUpdate(version, MIRROR_NOTES, sha256 = hash, prerelease = prerelease)
+            }
             val notes = if (release.isNull("body")) "" else release.optString("body").trim()
             // A release may include the complete Markdown changelog rather than just its own notes.
             val section = if (notes.startsWith("#")) runCatching { parseChangelog(notes) }.getOrNull() else null
-            RemoteUpdate(version, section?.versions?.firstOrNull { it.versionName == version }?.changelog ?: notes, sha256 = hash, officialDigest = hash != null)
+            RemoteUpdate(
+                version, section?.versions?.firstOrNull { it.versionName == version }?.changelog ?: notes,
+                sha256 = hash, officialDigest = hash != null, prerelease = prerelease,
+            )
         }.sortedWith { a, b -> compareVersion(parseVersion(b.versionName).orEmpty(), parseVersion(a.versionName).orEmpty()) }
+        if (mirrored) require(versions.isNotEmpty())
         return versions.firstOrNull()?.copy(versions = versions) ?: RemoteUpdate(BuildConfig.VERSION_NAME, "")
     }
 
@@ -357,15 +419,22 @@ object ApkUpdater {
     }
 
     internal suspend fun testMirrors(mirror: String): String = withContext(Dispatchers.IO) {
-        val urls = sources(mirror, debug = false, automatic = true).drop(1)
+        val includePrereleases = BiliClient.prefs.includePrereleases
+        val debug = includePrereleases && BuildConfig.DEBUG
+        val sources = sources(mirror, debug = debug, automatic = true, includePrereleases = includePrereleases)
+        val urls = if (includePrereleases) sources else sources.drop(1)
+        val endpoint = if (includePrereleases) RELEASES_URL else MANIFEST
         val results = probeSources(urls) { url ->
-            val version = readMetadata(url).versionName
-            sampleApk(url.removeSuffix(MANIFEST) + apkUrlFor(version, debug = false))
+            val latest = parseMetadata(readMetadata(url), url, includePrereleases, debug)
+            check(latest.versions.isNotEmpty())
+            sampleApk(url.removeSuffix(endpoint) + apkUrlFor(latest.versionName, debug))
+            latest.displayVersion
         }
+        val metadata = if (includePrereleases) "正式版和测试版列表（需支持 GitHub API）" else "正式版清单"
         results.joinToString("\n") { result ->
-            val time = result.millis?.let { "$it ms" } ?: "不可用"
+            val time = result.millis?.let { "$it ms · ${result.value}" } ?: "不可用"
             "${result.url.toHttpUrl().host}：$time"
-        } + "\n\n耗时含正式版清单与 64 KB 安装包样本，不会修改当前设置。"
+        } + "\n\n耗时含$metadata 与 64 KB 安装包样本，不会修改当前设置。"
     }
 
     internal suspend fun downloadApkToCache(

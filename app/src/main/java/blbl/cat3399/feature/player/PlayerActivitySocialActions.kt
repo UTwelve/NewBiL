@@ -258,7 +258,7 @@ internal fun PlayerActivity.onFavButtonClicked(showControls: Boolean = true) {
     }
     val aid = currentAid?.takeIf { it > 0L }
     if (aid == null) {
-        AppToast.show(this, "未获取到 aid，暂不支持收藏")
+        AppToast.show(this, "缺少视频编号，无法收藏")
         return
     }
 

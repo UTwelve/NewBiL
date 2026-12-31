@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_current_fmt">当前账号：%1$s</string>
+    <string name="account_switch_fmt">切换到%1$s</string>
+    <string name="account_number_fmt">账号 %1$d</string>
+    <string name="account_add_qr">扫码添加账号</string>
+    <string name="account_relogin">请重新扫码登录</string>
+    <string name="account_switched">已切换账号</string>
+    <string name="account_switch_failed">账号切换失败，请检查登录状态或存储空间</string>
+    <string name="account_followers_unavailable">暂不支持查看粉丝列表</string>
+</resources>

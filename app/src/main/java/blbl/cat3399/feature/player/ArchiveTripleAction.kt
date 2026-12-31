@@ -107,8 +107,8 @@ suspend fun executeArchiveTripleAction(
 
     if (needFav && !favored) {
         when {
-            selfMid == null -> warnings += "未获取到账号信息，未执行收藏"
-            aid == null -> warnings += "未获取到 aid，未执行收藏"
+            selfMid == null -> warnings += "缺少账号信息，无法收藏"
+            aid == null -> warnings += "缺少视频编号，无法收藏"
             else -> {
                 val folders =
                     try {

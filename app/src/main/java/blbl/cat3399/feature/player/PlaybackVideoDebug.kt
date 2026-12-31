@@ -3,16 +3,25 @@
 package blbl.cat3399.feature.player
 
 import android.os.Build
+import android.text.TextUtils
 import android.view.SurfaceView
 import android.view.TextureView
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import blbl.cat3399.core.ui.popup.PopupHost
 import blbl.cat3399.databinding.ActivityPlayerBinding
 import blbl.cat3399.feature.player.engine.BlblPlayerEngine
 import blbl.cat3399.feature.player.engine.ExoPlayerEngine
 import blbl.cat3399.feature.player.engine.IjkPlayerEngine
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 // Android HDR_STATIC_INFO is a little-endian CTA-861.3 Type 1 descriptor, not panel telemetry.
@@ -58,9 +67,15 @@ private fun videoLabel(engine: BlblPlayerEngine): String {
     return "Exo · $codec · $label" + (hdrLightLevels(color.hdrStaticInfo)?.let { "\n$it" } ?: "")
 }
 
-internal fun ActivityPlayerBinding.samplePlaybackDebug(activity: ComponentActivity, engine: BlblPlayerEngine): String {
-    val video = if (engine is IjkPlayerEngine) ijkContainer.getChildAt(0) else playerView.videoSurfaceView
-    val view = when (video) {
+private fun ActivityPlayerBinding.videoLayer(engine: BlblPlayerEngine): View? =
+    if (engine is IjkPlayerEngine) ijkContainer.getChildAt(0) else playerView.videoSurfaceView
+
+internal fun ActivityPlayerBinding.playbackDisplayDetails(
+    activity: ComponentActivity,
+    engine: BlblPlayerEngine,
+    audioSelection: String? = null,
+): String {
+    val view = when (videoLayer(engine)) {
         is SurfaceView -> "SurfaceView"
         is TextureView -> "TextureView"
         else -> "视图未知"
@@ -72,18 +87,60 @@ internal fun ActivityPlayerBinding.samplePlaybackDebug(activity: ComponentActivi
         display?.supportedModes?.maxByOrNull { it.physicalWidth.toLong() * it.physicalHeight }
             ?.let { "${it.physicalWidth}×${it.physicalHeight}" }
     }.getOrNull() else null
-    if (engine.playbackState == Player.STATE_READY && root.hasWindowFocus() &&
-        activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-    ) {
-        videoHistogram.setAudioPeak((engine as? ExoPlayerEngine)?.pollPcmPeak())
-        videoHistogram.sample(video)
-    } else {
+    return buildString {
+        append(view).append(" · 界面 ").append(debugSize(root.width, root.height))
+        append(" · 系统上报最高 ").append(maxMode ?: "未知").append(" · 窗口亮度 ").append(setting)
+        append('\n').append(videoLabel(engine))
+        append('\n')
+        if (audioSelection != null) append("音质选流 ").append(audioSelection).append(" · ")
+        append(playbackAudioDebug(engine).details)
+    }
+}
+
+// Both player activities own and cancel the returned job. Do not arm the audio processor
+// when the graph was collapsed, even if the text overlay is still updating.
+internal fun ActivityPlayerBinding.startPlaybackDebug(
+    activity: ComponentActivity,
+    engine: BlblPlayerEngine?,
+    enabled: Boolean,
+    render: (BlblPlayerEngine) -> CharSequence,
+): Job? {
+    val exo = engine as? ExoPlayerEngine
+    fun stopSampling() {
+        exo?.stopPcmPeak()
         videoHistogram.reset()
     }
-    return buildString {
-        append(view).append(" · UI ").append(root.width).append('×').append(root.height)
-        append(" · 系统最高 ").append(maxMode ?: "未知").append(" · 窗口亮度 ").append(setting)
-        append('\n').append(videoLabel(engine))
-        append('\n').append(playbackAudioDebug(engine))
+    stopSampling()
+    val show = enabled && engine != null
+    debugOverlay.visibility = if (show) View.VISIBLE else View.GONE
+    danmakuView.setDebugEnabled(show)
+    if (!enabled || engine == null) {
+        tvDebug.text = null
+        return null
+    }
+    return activity.lifecycleScope.launch {
+        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var sampling = false
+            try {
+                while (isActive) {
+                    val visible = root.hasWindowFocus() && PopupHost.peek(activity)?.hasModalView() != true
+                    if (visible) {
+                        val text = render(engine)
+                        if (!TextUtils.equals(tvDebug.text, text)) tvDebug.text = text
+                    }
+                    if (visible && videoHistogram.canSample && engine.playbackState == Player.STATE_READY) {
+                        videoHistogram.setAudioPeak(exo?.pollPcmPeak())
+                        videoHistogram.sample(videoLayer(engine))
+                        sampling = true
+                    } else if (sampling) {
+                        stopSampling()
+                        sampling = false
+                    }
+                    delay(1_000)
+                }
+            } finally {
+                stopSampling()
+            }
+        }
     }
 }

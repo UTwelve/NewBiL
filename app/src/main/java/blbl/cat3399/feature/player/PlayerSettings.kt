@@ -64,6 +64,7 @@ internal object PlayerSettingKeys {
     const val DANMAKU_ALLOW_COLOR = "danmaku_allow_color"
     const val DANMAKU_ALLOW_SPECIAL = "danmaku_allow_special"
     const val DEBUG_INFO = "debug_info"
+    const val DEBUG_DETAILS = "debug_details"
     const val PERSISTENT_BOTTOM_PROGRESS = "persistent_bottom_progress"
     const val HIGH_ENERGY_PROGRESS = "high_energy_progress"
     const val PERSISTENT_CLOCK = "persistent_clock"
@@ -210,7 +211,9 @@ internal fun PlayerActivity.applyResolutionSetting(qn: Int) {
     if (fallback != null && (fallback.unsupported || qn !in lastAvailableQns)) {
         pendingResolutionSuccessHintQn = null
         AppLog.w("QualitySwitch", "skip qn=$qn unsupported=${fallback.unsupported} sourceQns=$lastAvailableQns")
-        AppToast.show(this, if (fallback.unsupported) "当前内核不支持该画质，请尝试其他编码或内核" else "当前片源未提供该画质")
+        val message = if (fallback.unsupported) "当前内核不支持该画质，请尝试其他编码或内核" else "当前片源未提供该画质"
+        debug.lastQualityFailure = "${qnLabel(qn)}：$message"
+        AppToast.show(this, message)
         return
     }
     session =
@@ -452,6 +455,7 @@ internal fun PlayerActivity.handleSettingsItemClick(item: PlayerSettingsAdapter.
                 syncToGlobal = { playerDebugEnabled = it },
                 afterApplied = { updateDebugOverlay() },
             )
+        PlayerSettingKeys.DEBUG_DETAILS -> if (session.debugEnabled) showPlaybackDebugDetails()
         PlayerSettingKeys.PERSISTENT_BOTTOM_PROGRESS ->
             toggleSessionSettingFlag(
                 current = session.persistentBottomProgressEnabled,
@@ -474,7 +478,7 @@ internal fun PlayerActivity.handleSettingsItemClick(item: PlayerSettingsAdapter.
             refreshSettingsPanel()
         }
 
-        else -> AppToast.show(this, "暂未实现：${item.title}")
+        else -> AppToast.show(this, "暂不支持${item.title}")
     }
 }
 
@@ -558,7 +562,7 @@ private fun PlayerActivity.buildRootSettingsItems(
     return listOfNotNull(
         settingItem(PlayerSettingKeys.RESOLUTION, "画质", resolutionSubtitle()),
         settingItem(PlayerSettingKeys.AUDIO_TRACK, "音质", audioSubtitle()),
-        settingItem(PlayerSettingKeys.CODEC, "视频编码", session.preferCodec),
+        settingItem(PlayerSettingKeys.CODEC, "偏好编码", session.preferCodec),
         settingItem(PlayerSettingKeys.PLAYBACK_SPEED, "播放速度", String.format(Locale.US, "%.2fx", session.playbackSpeed)),
         settingItem(PlayerSettingKeys.PLAYBACK_MODE, "播放模式", playbackModeSubtitle()),
         currentViewPoints.takeIf { it.isNotEmpty() }?.let { chapters ->
@@ -590,6 +594,7 @@ private fun PlayerActivity.buildRootSettingsItems(
         ),
         settingItem(PlayerSettingKeys.PLAYER_ENGINE, "播放器内核", playerEngineSubtitle()),
         settingItem(PlayerSettingKeys.DEBUG_INFO, "调试信息", session.debugEnabled.switchText()),
+        if (session.debugEnabled) settingItem(PlayerSettingKeys.DEBUG_DETAILS, "调试详情", "›") else null,
     )
 }
 
@@ -791,7 +796,7 @@ internal fun PlayerActivity.showCodecDialog() {
     val options = arrayOf("AVC", "HEVC", "AV1")
     val current = options.indexOf(session.preferCodec).coerceAtLeast(0)
     showSettingsChoiceDialog(
-        title = "视频编码",
+        title = "偏好编码",
         options = options.toList(),
         checkedIndex = current,
     ) { selected ->

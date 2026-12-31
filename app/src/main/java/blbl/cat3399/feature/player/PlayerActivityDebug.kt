@@ -2,24 +2,31 @@
 
 package blbl.cat3399.feature.player
 
+import android.graphics.Typeface
 import android.os.Build
 import android.os.SystemClock
-import android.view.View
-import androidx.lifecycle.lifecycleScope
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import blbl.cat3399.core.ui.popup.AppPopup
+import blbl.cat3399.core.ui.popup.PopupAction
+import blbl.cat3399.core.ui.popup.PopupActionRole
+import blbl.cat3399.feature.player.engine.BlblPlayerEngine
+import blbl.cat3399.feature.player.engine.DashMpdGenerator
 import blbl.cat3399.feature.player.engine.ExoPlayerEngine
 import blbl.cat3399.feature.player.engine.IjkPlayerEngine
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import tv.danmaku.ijk.media.player.IjkMediaPlayer
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 internal class PlayerDebugMetrics {
+    var lastQualityFailure: String? = null
     var cdnHost: String? = null
     var videoTransferHost: String? = null
     var audioTransferHost: String? = null
@@ -35,7 +42,15 @@ internal class PlayerDebugMetrics {
     var renderedFramesLastCount: Int? = null
     var renderedFramesLastAtMs: Long? = null
 
+    fun resetFrameSamples() {
+        renderFps = null
+        renderFpsLastAtMs = null
+        renderedFramesLastCount = null
+        renderedFramesLastAtMs = null
+    }
+
     fun reset() {
+        lastQualityFailure = null
         cdnHost = null
         videoTransferHost = null
         audioTransferHost = null
@@ -46,344 +61,182 @@ internal class PlayerDebugMetrics {
         droppedFramesTotal = 0L
         rebufferCount = 0
         lastPlaybackState = Player.STATE_IDLE
-        renderFps = null
-        renderFpsLastAtMs = null
-        renderedFramesLastCount = null
-        renderedFramesLastAtMs = null
+        resetFrameSamples()
     }
 }
 
 internal fun PlayerActivity.updateDebugOverlay() {
-    val enabled = session.debugEnabled
-    binding.tvDebug.visibility = if (enabled) View.VISIBLE else View.GONE
-    binding.videoHistogram.visibility = binding.tvDebug.visibility
-    binding.videoHistogram.reset()
-    binding.danmakuView.setDebugEnabled(enabled)
     debugJob?.cancel()
-    if (!enabled) return
+    debug.resetFrameSamples()
+    debugJob = binding.startPlaybackDebug(this, player, session.debugEnabled) { engine ->
+        if (engine is ExoPlayerEngine) updateDebugVideoStatsFromCounters(engine.exoPlayer)
+        buildDebugText(engine, detailed = false)
+    }
+}
+
+internal fun PlayerActivity.showPlaybackDebugDetails() {
+    if (!session.debugEnabled) return
     val engine = player ?: return
-    debugJob =
-        lifecycleScope.launch {
-            while (isActive) {
-                val details =
-                    when (engine) {
-                        is ExoPlayerEngine -> buildDebugText(engine.exoPlayer)
-                        is IjkPlayerEngine -> buildDebugText(engine)
-                        else -> "-"
-                    }
-                val requested = session.targetQn.takeIf { it > 0 } ?: session.preferredQn
-                val chosen = session.actualQn.takeIf { it > 0 }?.let(::qnLabel) ?: "未知"
-                val audio = session.actualAudioId.takeIf { it > 0 }?.let(::audioLabel) ?: "未知"
-                binding.tvDebug.text = buildString {
-                    append("画质目标 ").append(qnLabel(requested)).append(" · 选流 ").append(chosen)
-                    append(" · 音质选流 ").append(audio).append('\n')
-                    append(binding.samplePlaybackDebug(this@updateDebugOverlay, engine)).append('\n')
-                    append(details)
-                }
-                delay(1_000)
-            }
+    // Take a snapshot on demand: live updates must not move the scroll position or sample twice.
+    val snapshot = buildDebugText(engine, detailed = true)
+    AppPopup.custom(
+        context = this,
+        title = "调试详情 · 当前快照",
+        actions = listOf(PopupAction(PopupActionRole.POSITIVE, "关闭")),
+        autoFocus = false,
+    ) { context ->
+        ScrollView(context).apply {
+            isFocusable = true
+            addView(TextView(context).apply {
+                textSize = 14f
+                setLineSpacing(0f, 1.15f)
+                text = snapshot
+            })
+            post { requestFocus() }
         }
+    }
 }
 
-private fun PlayerActivity.buildDebugText(exo: ExoPlayer): String {
-    updateDebugVideoStatsFromCounters(exo)
-    val sb = StringBuilder()
-    val state =
-        when (exo.playbackState) {
-            Player.STATE_IDLE -> "IDLE"
-            Player.STATE_BUFFERING -> "BUFFERING"
-            Player.STATE_READY -> "READY"
-            Player.STATE_ENDED -> "ENDED"
-            else -> exo.playbackState.toString()
-        }
-    sb.append("state=").append(state)
-    sb.append(" playing=").append(exo.isPlaying)
-    sb.append(" pwr=").append(exo.playWhenReady)
-    sb.append('\n')
-
-    sb.append("pos=").append(exo.currentPosition).append("ms")
-    sb.append(" buf=").append(exo.bufferedPosition).append("ms")
-    sb.append(" dur=").append(exo.duration.takeIf { it > 0 } ?: 0L).append("ms")
-    sb.append(" spd=").append(String.format(Locale.US, "%.2f", exo.playbackParameters.speed))
-    sb.append('\n')
-
-    val trackFormat = exo.videoFormat ?: pickSelectedVideoFormat(exo)
-    val res = buildDebugResolutionText(exo.videoSize, debug.videoInputWidth, debug.videoInputHeight, trackFormat)
-    sb.append("res=").append(res)
-    val fps =
-        formatDebugFps(debug.renderFps)
-            ?: formatDebugFps(debug.videoInputFps ?: trackFormat?.frameRate)
-            ?: "-"
-    sb.append(" fps=").append(fps)
-    val cdnVideo = debug.videoTransferHost?.trim().takeIf { !it.isNullOrBlank() }
-    val cdnAudio = debug.audioTransferHost?.trim().takeIf { !it.isNullOrBlank() }
-    val cdnPicked = cdnVideo ?: debug.cdnHost?.trim().takeIf { !it.isNullOrBlank() } ?: "-"
-    val cdnHost =
-        if (!cdnAudio.isNullOrBlank() && !cdnVideo.isNullOrBlank() && cdnAudio != cdnVideo) {
-            "v=$cdnVideo a=$cdnAudio"
-        } else {
-            cdnPicked
-        }
-    if (cdnHost.length <= 42) {
-        sb.append(" cdn=").append(cdnHost)
-        sb.append('\n')
+private fun PlayerActivity.buildDebugText(engine: BlblPlayerEngine, detailed: Boolean): CharSequence {
+    val exo = (engine as? ExoPlayerEngine)?.exoPlayer
+    val ijk = engine as? IjkPlayerEngine
+    val snap = ijk?.debugSnapshot()
+    val format = exo?.videoFormat ?: exo?.let(::singleSelectedVideoFormat)
+    val videoSize = exo?.videoSize
+    val width = snap?.videoWidth ?: videoSize?.width?.takeIf { it > 0 } ?: debug.videoInputWidth ?: format?.width
+    val height = snap?.videoHeight ?: videoSize?.height?.takeIf { it > 0 } ?: debug.videoInputHeight ?: format?.height
+    val rate = if (snap != null) {
+        debugFrameRate(snap.fpsOutput, snap.fpsDecode, "解码")
     } else {
-        sb.append('\n')
-        sb.append("cdn=").append(cdnHost)
-        sb.append('\n')
+        debugFrameRate(debug.renderFps, debug.videoInputFps ?: format?.frameRate, "片源")
     }
-
-    buildDebugDisplayText()?.let { disp ->
-        sb.append("disp=").append(disp)
-        sb.append('\n')
+    val quality = DebugQuality(
+        target = session.targetQn.takeIf { it > 0 } ?: session.preferredQn,
+        actual = DashMpdGenerator.parseVideoRepresentationId(exo?.videoFormat?.id)?.first ?: session.actualQn,
+    )
+    val codec = debugVideoCodec(ijk?.videoDebugCodec() ?: format?.sampleMimeType)
+    val preferred = session.preferCodec.ifBlank { "未知" }
+    val kernel = if (ijk != null) "Ijk" else "Exo"
+    val host = debug.videoTransferHost?.trim()?.takeIf { it.isNotBlank() } ?: debug.cdnHost?.trim()?.takeIf { it.isNotBlank() }
+    val audio = session.actualAudioId.takeIf { it > 0 }?.let(::audioLabel) ?: "未知"
+    val text = SpannableStringBuilder()
+    fun row(label: String, value: String, warning: Boolean = false) {
+        if (text.isNotEmpty()) text.append('\n')
+        val start = text.length
+        text.append(label)
+        text.setSpan(StyleSpan(Typeface.BOLD), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (warning) text.setSpan(ForegroundColorSpan(0xffffbc70.toInt()), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (value.isNotBlank()) text.append('　').append(value)
     }
-
-    sb.append("decoder=").append(shortenDebugValue(debug.videoDecoderName ?: "-", maxChars = 64))
-    val brBps =
-        trackFormat
-            ?.let { f ->
-                f.averageBitrate.takeIf { it > 0 }
-                    ?: f.bitrate.takeIf { it > 0 }
-                    ?: f.peakBitrate.takeIf { it > 0 }
-            }
-            ?.toDouble()
-    if (brBps != null) {
-        sb.append(" br=").append(String.format(Locale.US, "%.1f", brBps / 1000.0)).append("kbps")
-    } else {
-        sb.append(" br=-")
-    }
-    sb.append('\n')
-
-    sb.append("dropped=").append(debug.droppedFramesTotal)
-    sb.append(" rebuffer=").append(debug.rebufferCount)
-
-    runCatching { binding.danmakuView.getDebugStats() }.getOrNull()?.let { dm ->
-        sb.append('\n')
-        sb.append("dm=").append(if (dm.configEnabled) "on" else "off")
-        sb.append(" fps=").append(String.format(Locale.US, "%.1f", dm.drawFps))
-        sb.append(" act=").append(dm.lastFrameActive)
-        sb.append(" pend=").append(dm.lastFramePending)
-        sb.append(" hit=").append(dm.lastFrameCachedDrawn).append('/').append(dm.lastFrameActive)
-        sb.append(" fb=").append(dm.lastFrameFallbackDrawn)
-        sb.append(" q=").append(dm.queueDepth)
-        if (dm.invalidateFull) {
-            sb.append(" inv=full")
-        } else {
-            sb.append(" inv=").append(dm.invalidateTopPx).append('-').append(dm.invalidateBottomPx)
+    row(quality.heading(debugSize(width, height), rate, compact = !detailed), "", warning = quality.differs)
+    if (detailed) debug.lastQualityFailure?.let { row("最近切换失败", it, warning = true) }
+    row("视频", "$kernel · 实际编码 $codec · 偏好编码 $preferred")
+    if (!detailed) {
+        format?.colorInfo?.let { row("色彩", colorLabel(it.colorSpace, it.colorTransfer, it.colorRange, it.lumaBitdepth)) }
+        row("显示", "界面 ${debugSize(binding.root.width, binding.root.height)} · 系统当前 ${currentDisplayMode()}")
+        val info = playbackAudioDebug(engine)
+        row("音频", "选流 $audio · ${info.input}")
+        row("输出", if (ijk == null) "最近配置 ${info.output}" else info.output)
+        val buffered = when {
+            snap?.nativeStatsAvailable == true -> snap.bufferedPositionMs - snap.positionMs
+            exo != null && !exo.currentTimeline.isEmpty -> exo.totalBufferedDuration
+            else -> null
         }
-        sb.append('\n')
-
-        val poolMb = dm.poolBytes.toDouble() / (1024.0 * 1024.0)
-        val poolMaxMb = dm.poolMaxBytes.toDouble() / (1024.0 * 1024.0)
-        sb.append("bmp cache=").append(dm.cacheItems)
-        sb.append(" rendering=").append(dm.renderingItems)
-        sb.append(" pool=").append(dm.poolItems)
-        sb.append('(')
-            .append(String.format(Locale.US, "%.1f", poolMb))
-            .append('/')
-            .append(String.format(Locale.US, "%.0f", poolMaxMb))
-            .append("MB)")
-        sb.append(" new=").append(dm.bitmapCreated)
-        sb.append(" reuse=").append(dm.bitmapReused)
-        sb.append(" put=").append(dm.bitmapPutToPool)
-        sb.append(" rec=").append(dm.bitmapRecycled)
-        sb.append('\n')
-
-        sb.append("dm ms upd=")
-            .append(String.format(Locale.US, "%.2f", dm.updateAvgMs))
-            .append('/')
-            .append(String.format(Locale.US, "%.2f", dm.updateMaxMs))
-        sb.append(" draw=")
-            .append(String.format(Locale.US, "%.2f", dm.drawAvgMs))
-            .append('/')
-            .append(String.format(Locale.US, "%.2f", dm.drawMaxMs))
-        sb.append(" req=").append(dm.lastFrameRequestsActive).append('+').append(dm.lastFrameRequestsPrefetch)
+        val buffer = buffered?.takeIf { it >= 0 }?.let { String.format(Locale.US, "%.1f s", it / 1000.0) } ?: "未知"
+        val shortHost = if (host != null && host.length > 32) host.take(31) + "…" else host ?: "未知"
+        row("网络", "缓冲 $buffer · CDN $shortHost")
+        return text
     }
-    return sb.toString()
+
+    val decoder = if (snap == null) debug.videoDecoderName else when (snap.videoDecoder) {
+        IjkMediaPlayer.FFP_PROPV_DECODER_MEDIACODEC -> "MediaCodec"
+        IjkMediaPlayer.FFP_PROPV_DECODER_AVCODEC -> "avcodec"
+        else -> null
+    }
+    val bitrate = snap?.bitRate ?: format?.let { f ->
+        (f.averageBitrate.takeIf { it > 0 } ?: f.bitrate.takeIf { it > 0 } ?: f.peakBitrate).toLong()
+    }
+    val br = bitrate?.takeIf { it > 0 }?.let { if (it < 1000) "$it bps" else "${it / 1000} kbps" } ?: "未知"
+    row("解码", "${decoder ?: "未知"} · 码率 $br")
+    row("显示", "系统当前 ${currentDisplayMode()}")
+    text.append('\n').append(binding.playbackDisplayDetails(this, engine, audio))
+    row("网络", "视频 CDN ${host ?: "未知"}")
+    debug.audioTransferHost?.takeIf { it.isNotBlank() && it != host }?.let { row("音频", "CDN $it") }
+    if (snap != null) {
+        val network = if (snap.nativeStatsAvailable) {
+            val mbps = String.format(Locale.US, "%.2f", snap.tcpSpeed * 8.0 / 1_000_000.0)
+            "TCP $mbps Mbps · 视频 ${snap.videoCachedDurationMs} ms · 音频 ${snap.audioCachedDurationMs} ms"
+        } else "未采样"
+        row("缓存", network)
+    } else {
+        row("统计", "丢帧 ${debug.droppedFramesTotal} · 再缓冲 ${debug.rebufferCount}")
+    }
+    val state = when (engine.playbackState) {
+        Player.STATE_IDLE -> "IDLE"
+        Player.STATE_BUFFERING -> "BUFFERING"
+        Player.STATE_READY -> "READY"
+        Player.STATE_ENDED -> "ENDED"
+        else -> "未知"
+    }
+    row("播放", "$state · playing=${engine.isPlaying} · pwr=${engine.playWhenReady} · ${engine.playbackSpeed}×")
+    fun time(ms: Long) = if (ms >= 0) "$ms ms" else "未知"
+    val duration = (snap?.durationMs ?: engine.duration).takeIf { it > 0 }?.let(::time) ?: "未知"
+    row("进度", "${time(snap?.positionMs ?: engine.currentPosition)} / $duration · 缓冲至 ${time(snap?.bufferedPositionMs ?: engine.bufferedPosition)}")
+    val dm = runCatching { binding.danmakuView.getDebugStats() }.getOrNull()
+    if (dm == null) {
+        row("弹幕", "未采样")
+    } else {
+        val invalidation = if (dm.invalidateFull) "full" else "${dm.invalidateTopPx}-${dm.invalidateBottomPx}"
+        val status = if (dm.configEnabled) String.format(Locale.US, "%.1f fps", dm.drawFps) else "已关闭"
+        row("弹幕", "$status · act=${dm.lastFrameActive} pend=${dm.lastFramePending} hit=${dm.lastFrameCachedDrawn} fb=${dm.lastFrameFallbackDrawn} q=${dm.queueDepth} inv=$invalidation")
+        val pool = String.format(Locale.US, "%.1f/%.1f MB", dm.poolBytes / 1048576.0, dm.poolMaxBytes / 1048576.0)
+        row("位图", "cache=${dm.cacheItems} rendering=${dm.renderingItems} pool=${dm.poolItems} ($pool)\nnew=${dm.bitmapCreated} reuse=${dm.bitmapReused} put=${dm.bitmapPutToPool} rec=${dm.bitmapRecycled}")
+        val timings = String.format(Locale.US, "更新 %.2f/%.2f ms · 绘制 %.2f/%.2f ms", dm.updateAvgMs, dm.updateMaxMs, dm.drawAvgMs, dm.drawMaxMs)
+        row("耗时", "$timings · req=${dm.lastFrameRequestsActive}+${dm.lastFrameRequestsPrefetch}")
+    }
+    return text
 }
 
-private fun PlayerActivity.buildDebugText(ijk: IjkPlayerEngine): String {
-    val snap = ijk.debugSnapshot()
-    val sb = StringBuilder()
-    val state =
-        when (snap.playbackState) {
-            Player.STATE_IDLE -> "IDLE"
-            Player.STATE_BUFFERING -> "BUFFERING"
-            Player.STATE_READY -> "READY"
-            Player.STATE_ENDED -> "ENDED"
-            else -> snap.playbackState.toString()
-        }
-    sb.append("state=").append(state)
-    sb.append(" playing=").append(snap.isPlaying)
-    sb.append(" pwr=").append(snap.playWhenReady)
-    sb.append('\n')
-
-    sb.append("pos=").append(snap.positionMs).append("ms")
-    sb.append(" buf=").append(snap.bufferedPositionMs).append("ms")
-    sb.append(" dur=").append(snap.durationMs.coerceAtLeast(0L)).append("ms")
-    sb.append(" spd=").append(String.format(Locale.US, "%.2f", snap.playbackSpeed))
-    sb.append('\n')
-
-    val w = snap.videoWidth?.takeIf { it > 0 } ?: debug.videoInputWidth ?: 0
-    val h = snap.videoHeight?.takeIf { it > 0 } ?: debug.videoInputHeight ?: 0
-    val res = if (w > 0 && h > 0) "${w}x${h}" else "-"
-    sb.append("res=").append(res)
-
-    val fps =
-        formatDebugFps(snap.fpsOutput)
-            ?: formatDebugFps(snap.fpsDecode)
-            ?: "-"
-    sb.append(" fps=").append(fps)
-    val cdnPicked = debug.cdnHost?.trim().takeIf { !it.isNullOrBlank() } ?: "-"
-    if (cdnPicked.length <= 42) {
-        sb.append(" cdn=").append(cdnPicked)
-        sb.append('\n')
-    } else {
-        sb.append('\n')
-        sb.append("cdn=").append(cdnPicked)
-        sb.append('\n')
+private fun PlayerActivity.currentDisplayMode(): String {
+    val display = binding.root.display ?: return "未知"
+    var size = "未知"
+    var refreshRate = display.refreshRate
+    if (Build.VERSION.SDK_INT >= 23) {
+        val mode = display.mode
+        size = debugSize(mode.physicalWidth, mode.physicalHeight)
+        refreshRate = mode.refreshRate.takeIf { it > 0f } ?: refreshRate
     }
-
-    buildDebugDisplayText()?.let { disp ->
-        sb.append("disp=").append(disp)
-        sb.append('\n')
-    }
-
-    val decoder =
-        when (snap.videoDecoder) {
-            tv.danmaku.ijk.media.player.IjkMediaPlayer.FFP_PROPV_DECODER_MEDIACODEC -> "MediaCodec"
-            tv.danmaku.ijk.media.player.IjkMediaPlayer.FFP_PROPV_DECODER_AVCODEC -> "avcodec"
-            else -> "-"
-        }
-    sb.append("decoder=").append(decoder)
-    if (snap.bitRate > 0) sb.append(" br=").append(String.format(Locale.US, "%.1f", snap.bitRate / 1000f)).append("kbps")
-    sb.append('\n')
-
-    if (snap.tcpSpeed > 0) {
-        val mbps = snap.tcpSpeed.toDouble() * 8.0 / 1_000_000.0
-        sb.append("net=").append(String.format(Locale.US, "%.2f", mbps)).append("Mbps")
-    } else {
-        sb.append("net=-")
-    }
-    sb.append(" vCache=").append(snap.videoCachedDurationMs.coerceAtLeast(0L)).append("ms")
-    sb.append(" aCache=").append(snap.audioCachedDurationMs.coerceAtLeast(0L)).append("ms")
-    sb.append('\n')
-
-    runCatching { binding.danmakuView.getDebugStats() }.getOrNull()?.let { dm ->
-        sb.append("dm=").append(if (dm.configEnabled) "on" else "off")
-        sb.append(" fps=").append(String.format(Locale.US, "%.1f", dm.drawFps))
-        sb.append(" act=").append(dm.lastFrameActive)
-        sb.append(" pend=").append(dm.lastFramePending)
-        sb.append(" hit=").append(dm.lastFrameCachedDrawn).append('/').append(dm.lastFrameActive)
-        sb.append(" fb=").append(dm.lastFrameFallbackDrawn)
-        sb.append(" q=").append(dm.queueDepth)
-        if (dm.invalidateFull) {
-            sb.append(" inv=full")
-        } else {
-            sb.append(" inv=").append(dm.invalidateTopPx).append('-').append(dm.invalidateBottomPx)
-        }
-        sb.append('\n')
-
-        val poolMb = dm.poolBytes.toDouble() / (1024.0 * 1024.0)
-        val poolMaxMb = dm.poolMaxBytes.toDouble() / (1024.0 * 1024.0)
-        sb.append("bmp cache=").append(dm.cacheItems)
-        sb.append(" rendering=").append(dm.renderingItems)
-        sb.append(" pool=").append(dm.poolItems)
-        sb.append('(')
-            .append(String.format(Locale.US, "%.1f", poolMb))
-            .append('/')
-            .append(String.format(Locale.US, "%.0f", poolMaxMb))
-            .append("MB)")
-        sb.append(" new=").append(dm.bitmapCreated)
-        sb.append(" reuse=").append(dm.bitmapReused)
-        sb.append(" put=").append(dm.bitmapPutToPool)
-        sb.append(" rec=").append(dm.bitmapRecycled)
-        sb.append('\n')
-
-        sb.append("dm ms upd=")
-            .append(String.format(Locale.US, "%.2f", dm.updateAvgMs))
-            .append('/')
-            .append(String.format(Locale.US, "%.2f", dm.updateMaxMs))
-        sb.append(" draw=")
-            .append(String.format(Locale.US, "%.2f", dm.drawAvgMs))
-            .append('/')
-            .append(String.format(Locale.US, "%.2f", dm.drawMaxMs))
-        sb.append(" req=").append(dm.lastFrameRequestsActive).append('+').append(dm.lastFrameRequestsPrefetch)
-    }
-
-    return sb.toString()
-}
-
-private fun PlayerActivity.buildDebugDisplayText(): String? {
-    val display = binding.root.display ?: return null
-    val hz = display.refreshRate.takeIf { it > 0f }
-    if (Build.VERSION.SDK_INT < 23) {
-        return hz?.let { String.format(Locale.US, "%.0fHz", it) } ?: "-"
-    }
-    val mode = display.mode
-    val w = mode.physicalWidth.takeIf { it > 0 } ?: 0
-    val h = mode.physicalHeight.takeIf { it > 0 } ?: 0
-    val mhz = mode.refreshRate.takeIf { it > 0f } ?: hz
-    val hzText = mhz?.let { String.format(Locale.US, "%.0fHz", it) } ?: "-"
-    if (w <= 0 || h <= 0) return hzText
-    return "${w}x${h}@${hzText}"
+    val hz = refreshRate.takeIf { it.isFinite() && it > 0f }
+        ?.let { String.format(Locale.US, "%.2f", it).trimEnd('0').trimEnd('.') + " Hz" }
+    return if (hz == null) size else "$size @ $hz"
 }
 
 private fun PlayerActivity.updateDebugVideoStatsFromCounters(exo: ExoPlayer) {
     val nowMs = SystemClock.elapsedRealtime()
-    val counters = exo.videoDecoderCounters ?: return
+    val counters = exo.videoDecoderCounters ?: return debug.resetFrameSamples()
     counters.ensureUpdated()
-
-    // Dropped frames: keep the max to avoid going backwards across updates.
     debug.droppedFramesTotal = maxOf(debug.droppedFramesTotal, counters.droppedBufferCount.toLong())
-
-    // Render fps: derive from rendered output buffers between overlay updates.
     val count = counters.renderedOutputBufferCount
     val lastCount = debug.renderedFramesLastCount
     val lastAt = debug.renderedFramesLastAtMs
     debug.renderedFramesLastCount = count
     debug.renderedFramesLastAtMs = nowMs
-
-    if (lastCount == null || lastAt == null) return
-    val deltaMs = nowMs - lastAt
-    val deltaFrames = count - lastCount
-    if (deltaMs <= 0L || deltaMs > 10_000L) return
-    if (deltaFrames <= 0) return
-    val instantFps = (deltaFrames * 1000f) / deltaMs.toFloat()
-    debug.renderFps = debug.renderFps?.let { it * 0.7f + instantFps * 0.3f } ?: instantFps
+    // No baseline is different from a measured interval with no frames (including pause).
+    debug.renderFps = if (lastCount != null && count >= lastCount && lastAt != null && nowMs - lastAt in 1L..2500L) {
+        (count - lastCount) * 1000f / (nowMs - lastAt)
+    } else null
 }
 
-private fun buildDebugResolutionText(vs: VideoSize, fallbackWidth: Int?, fallbackHeight: Int?, trackFormat: Format?): String {
-    val w = vs.width.takeIf { it > 0 } ?: fallbackWidth ?: 0
-    val h = vs.height.takeIf { it > 0 } ?: fallbackHeight ?: 0
-    if (w > 0 && h > 0) return "${w}x${h}"
-    val tw = trackFormat?.width?.takeIf { it > 0 } ?: 0
-    val th = trackFormat?.height?.takeIf { it > 0 } ?: 0
-    return if (tw > 0 && th > 0) "${tw}x${th}" else "-"
-}
-
-private fun formatDebugFps(fps: Float?): String? {
-    val v = fps?.takeIf { it > 0f } ?: return null
-    val rounded = v.roundToInt().toFloat()
-    return if (abs(v - rounded) < 0.05f) rounded.toInt().toString() else String.format(Locale.US, "%.1f", v)
-}
-
-private fun shortenDebugValue(value: String, maxChars: Int): String {
-    val v = value.trim()
-    if (v.length <= maxChars) return v
-    return v.take(maxChars - 1) + "…"
-}
-
-private fun pickSelectedVideoFormat(exo: ExoPlayer): Format? {
-    val tracks = exo.currentTracks
-    for (g in tracks.groups) {
-        if (!g.isSelected) continue
-        for (i in 0 until g.length) {
-            if (!g.isTrackSelected(i)) continue
-            val f = g.getTrackFormat(i)
-            val mime = f.sampleMimeType ?: ""
-            if (mime.startsWith("video/")) return f
+private fun singleSelectedVideoFormat(exo: ExoPlayer): Format? {
+    // Adaptive selections can mark several tracks selected. Don't report the first as actual.
+    var selected: Format? = null
+    for (group in exo.currentTracks.groups) {
+        if (group.type != C.TRACK_TYPE_VIDEO || !group.isSelected) continue
+        for (i in 0 until group.length) {
+            if (!group.isTrackSelected(i)) continue
+            if (selected != null) return null
+            selected = group.getTrackFormat(i)
         }
     }
-    return null
+    return selected
 }

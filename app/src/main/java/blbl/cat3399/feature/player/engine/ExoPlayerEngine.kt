@@ -91,6 +91,7 @@ internal class ExoPlayerEngine(
     private val volumeBalanceProcessor = VolumeBalanceAudioProcessor(level = audioBalanceLevel)
     internal val audioPolicy = AudioOutputPolicy(audioOutputMode, audioBalanceLevel != AudioBalanceLevel.Off)
     internal fun pollPcmPeak(): Float? = volumeBalanceProcessor.pollPeak()
+    internal fun stopPcmPeak() = volumeBalanceProcessor.stopPeak()
     private val loadControl: DefaultLoadControl =
         DefaultLoadControl.Builder()
             // Keep roughly one forward buffer window behind the playhead so in-buffer seek

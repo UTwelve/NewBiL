@@ -587,11 +587,14 @@ internal class IjkPlayerEngine(
         runCatching { p.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "allowed_extensions", "ALL") }
     }
 
-    private class MediaDebug(val audio: String, val video: String?)
+    private class MediaDebug(val audio: String, val video: String?, val codec: String?)
 
     internal fun audioDebugText(): String = mediaDebug()?.audio ?: "音轨 未知"
 
     internal fun videoDebugLabel(): String? = mediaDebug()?.video
+
+    // A full label may contain just a profile or pixel format when the codec was not reported.
+    internal fun videoDebugCodec(): String? = mediaDebug()?.codec
 
     private fun mediaDebug(): MediaDebug? {
         if (!prepared) return null
@@ -610,8 +613,11 @@ internal class IjkPlayerEngine(
             )
         val video = info?.mMeta?.mVideoStream
         val pixelFormat = video?.mMeta?.getString(IjkMediaMeta.IJKM_KEY_CODEC_PIXEL_FORMAT)
-        return MediaDebug(audio, formatIjkVideoLabel(video?.mCodecName, video?.mCodecProfile, pixelFormat))
-            .also { cachedMediaDebug = it }
+        return MediaDebug(
+            audio,
+            formatIjkVideoLabel(video?.mCodecName, video?.mCodecProfile, pixelFormat),
+            formatIjkVideoLabel(video?.mCodecName, null, null),
+        ).also { cachedMediaDebug = it }
     }
 
     internal data class IjkDebugSnapshot(
@@ -631,6 +637,7 @@ internal class IjkPlayerEngine(
         val tcpSpeed: Long,
         val videoCachedDurationMs: Long,
         val audioCachedDurationMs: Long,
+        val nativeStatsAvailable: Boolean = false,
     )
 
     internal fun debugSnapshot(): IjkDebugSnapshot {
@@ -662,6 +669,7 @@ internal class IjkPlayerEngine(
             tcpSpeed = tcpSpeed,
             videoCachedDurationMs = vCache,
             audioCachedDurationMs = aCache,
+            nativeStatsAvailable = prepared && p != null,
         )
     }
 

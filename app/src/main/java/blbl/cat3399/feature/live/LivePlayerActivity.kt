@@ -62,7 +62,8 @@ import blbl.cat3399.feature.player.PlayerCustomShortcutInputPolicy
 import blbl.cat3399.feature.player.PlayerCustomShortcutPressController
 import blbl.cat3399.feature.player.PlayerDefaultShortPressDispatcher
 import blbl.cat3399.feature.player.PlayerDebugMetrics
-import blbl.cat3399.feature.player.samplePlaybackDebug
+import blbl.cat3399.feature.player.playbackDisplayDetails
+import blbl.cat3399.feature.player.startPlaybackDebug
 import blbl.cat3399.feature.player.PlayerOsdSizing
 import blbl.cat3399.feature.player.PlayerSettingsAdapter
 import blbl.cat3399.feature.player.PlayerTouchController
@@ -86,7 +87,6 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
@@ -232,7 +232,7 @@ class LivePlayerActivity : BaseActivity() {
         roomUname = intent.getStringExtra(EXTRA_UNAME).orEmpty()
         roomFace = intent.getStringExtra(EXTRA_FACE)?.trim()?.takeIf { it.isNotBlank() }
         if (roomId <= 0L) {
-            AppToast.show(this, "缺少 room_id")
+            AppToast.show(this, "缺少直播间编号")
             finish()
             return
         }
@@ -1057,7 +1057,7 @@ class LivePlayerActivity : BaseActivity() {
                         refreshSettings()
                     }
 
-                    else -> AppToast.show(this, "暂未实现：${item.title}")
+                    else -> AppToast.show(this, "暂不支持${item.title}")
                 }
             }
         binding.recyclerSettings.adapter = settingsAdapter
@@ -1950,27 +1950,19 @@ class LivePlayerActivity : BaseActivity() {
     }
 
     private fun updateDebugOverlay() {
-        val enabled = session.debugEnabled
-        binding.tvDebug.visibility = if (enabled) View.VISIBLE else View.GONE
-        binding.videoHistogram.visibility = binding.tvDebug.visibility
-        binding.videoHistogram.reset()
-        binding.danmakuView.setDebugEnabled(enabled)
         debugJob?.cancel()
-        if (!enabled) return
-        val engine = player ?: return
-        debugJob =
-            lifecycleScope.launch {
-                while (isActive) {
-                    val details =
-                        when (engine) {
-                            is ExoPlayerEngine -> buildExoDebugText(engine.exoPlayer)
-                            is IjkPlayerEngine -> buildIjkDebugText(engine)
-                            else -> "-"
-                        }
-                    binding.tvDebug.text = binding.samplePlaybackDebug(this@LivePlayerActivity, engine) + "\n" + details
-                    delay(1_000)
-                }
+        debug.resetFrameSamples()
+        // Keep the extra live HLS rows readable; wrap_content still caps this at the side panel.
+        binding.tvDebug.setWidth((512f * resources.displayMetrics.density).roundToInt())
+        binding.tvDebug.textSize = 12f
+        debugJob = binding.startPlaybackDebug(this, player, session.debugEnabled) { engine ->
+            val details = when (engine) {
+                is ExoPlayerEngine -> buildExoDebugText(engine.exoPlayer)
+                is IjkPlayerEngine -> buildIjkDebugText(engine)
+                else -> "未知"
             }
+            binding.playbackDisplayDetails(this, engine) + "\n" + details.trimEnd()
+        }
     }
 
     private fun buildExoDebugText(exo: ExoPlayer): String {
@@ -2132,7 +2124,8 @@ class LivePlayerActivity : BaseActivity() {
 
     private fun appendDanmakuDebug(sb: StringBuilder) {
         runCatching { binding.danmakuView.getDebugStats() }.getOrNull()?.let { dm ->
-            sb.append("dm=").append(if (dm.configEnabled) "on" else "off")
+            if (!dm.configEnabled) return
+            sb.append("dm=on")
             sb.append(" fps=").append(String.format(Locale.US, "%.1f", dm.drawFps))
             sb.append(" act=").append(dm.lastFrameActive)
             sb.append(" pend=").append(dm.lastFramePending)

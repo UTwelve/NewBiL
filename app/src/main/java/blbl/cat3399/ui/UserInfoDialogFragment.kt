@@ -49,7 +49,7 @@ class UserInfoDialogFragment : DialogFragment() {
             startActivity(Intent(requireContext(), FollowingListActivity::class.java))
         }
         binding.btnFollower.setOnClickListener {
-            AppToast.show(requireContext(), "粉丝列表未实现")
+            AppToast.show(requireContext(), "暂不支持查看粉丝列表")
         }
 
         binding.tvName.text = ""

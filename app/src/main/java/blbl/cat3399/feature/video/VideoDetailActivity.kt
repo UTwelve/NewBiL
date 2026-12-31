@@ -135,7 +135,7 @@ class VideoDetailActivity : BaseActivity() {
         ownerMid = intent.getLongExtra(EXTRA_OWNER_MID, -1L).takeIf { it > 0L }
 
         if (bvid.isBlank() && aid == null) {
-            AppToast.show(this, "缺少 bvid/aid")
+            AppToast.show(this, "缺少视频编号，无法查看详情")
             finish()
             return
         }
@@ -528,7 +528,7 @@ class VideoDetailActivity : BaseActivity() {
     private fun playCurrentFromHeader() {
         val safeBvid = bvid.trim()
         if (safeBvid.isBlank() && aid == null) {
-            AppToast.show(this, "缺少 bvid")
+            AppToast.show(this, "缺少视频编号，无法播放")
             return
         }
 
@@ -1183,7 +1183,7 @@ class VideoDetailActivity : BaseActivity() {
         }
         val rid = aid?.takeIf { it > 0L }
         if (rid == null) {
-            AppToast.show(this, "未获取到 aid，暂不支持收藏")
+            AppToast.show(this, "缺少视频编号，无法收藏")
             return
         }
         val requestBvid = bvid

@@ -415,19 +415,19 @@ class SettingsRenderer(
                         null,
                     ),
                     SettingEntry(SettingId.SubtitleEnabledDefault, "默认开启字幕", if (prefs.subtitleEnabledDefault) "开" else "关", null),
-                    SettingEntry(SettingId.PlayerPreferredCodec, "视频编码", prefs.playerPreferredCodec, null),
+                    SettingEntry(SettingId.PlayerPreferredCodec, "偏好编码", prefs.playerPreferredCodec, "片源未提供该编码时使用其他可用编码"),
                     SettingEntry(SettingId.PlayerOsdButtons, "控制栏按钮", SettingsText.playerOsdButtonsText(prefs.playerOsdButtons), null),
                     SettingEntry(SettingId.PlayerUpQuickCardEnabled, "UP关注卡片", if (prefs.playerUpQuickCardEnabled) "开" else "关", null),
-                    SettingEntry(SettingId.PlayerDoubleBackToExit, "按两次退出键才退出播放器", if (prefs.playerDoubleBackToExit) "开" else "关", null),
+                    SettingEntry(SettingId.PlayerDoubleBackToExit, "连按两次返回键退出播放器", if (prefs.playerDoubleBackToExit) "开" else "关", null),
                     SettingEntry(
                         SettingId.PlayerDownKeyOsdFocusTarget,
-                        "下键呼出OSD后焦点",
+                        "按 ↓ 打开控制栏时的焦点",
                         SettingsText.downKeyOsdFocusTargetText(prefs.playerDownKeyOsdFocusTarget),
                         null,
                     ),
                     SettingEntry(
                         SettingId.PlayerTogglePlayStateShowOsd,
-                        "全屏下切换播放状态是否弹出OSD",
+                        "全屏播放或暂停时显示控制栏",
                         if (prefs.playerTogglePlayStateShowOsd) "开" else "关",
                         null,
                     ),
@@ -493,7 +493,7 @@ class SettingsRenderer(
                         SettingId.LiveHighBitrateEnabled,
                         "提高直播码率",
                         if (prefs.liveHighBitrateEnabled) "开" else "关",
-                        "如果直播遇到问题,请关闭此功能",
+                        "直播异常时可关闭此项",
                     ),
                     SettingEntry(SettingId.PlayerDebugEnabled, "显示视频调试信息", if (prefs.playerDebugEnabled) "开" else "关", "显示亮度与 RGB 直方图、色彩和音轨信息；采样值不代表屏幕实测亮度"),
                     SettingEntry(
@@ -506,7 +506,7 @@ class SettingsRenderer(
                         SettingId.WatchLaterRelayEnabled,
                         "稍后再看接力播放",
                         if (prefs.watchLaterRelayEnabled) "开" else "关",
-                        "检测到手机新增「稍后再看」时弹窗提醒立即播放，退出播放后自动移除该条",
+                        "「稍后再看」新增视频时提示播放，退出接力播放后自动移除该视频",
                     ),
                 )
 
@@ -552,6 +552,12 @@ class SettingsRenderer(
                         "自动检查更新",
                         if (prefs.autoUpdateCheckEnabled) "开" else "关",
                         "启动或进入「关于应用」时检查 GitHub 上的新版本",
+                    ),
+                    SettingEntry(
+                        SettingId.UpdateChannel,
+                        "更新渠道",
+                        SettingsConstants.updateChannels[if (prefs.includePrereleases) 1 else 0],
+                        "测试版可能不稳定。切回仅正式版后不会降级，需等待版本号更高的正式版。",
                     ),
                     SettingEntry(
                         SettingId.UpdateMirror,
@@ -603,7 +609,7 @@ class SettingsRenderer(
         val pending = "检测中…"
         val hw = if (Build.VERSION.SDK_INT >= 29) "硬解" else "硬解（推测）"
         return listOf(
-            SettingEntry(SettingId.DeviceCpu, "CPU", Build.SUPPORTED_ABIS.firstOrNull().orEmpty(), null),
+            SettingEntry(SettingId.DeviceCpu, "CPU 架构", Build.SUPPORTED_ABIS.firstOrNull() ?: "未知", null),
             SettingEntry(SettingId.DeviceModel, "设备", "${Build.MANUFACTURER} ${Build.MODEL}", null),
             SettingEntry(SettingId.DeviceSystem, "系统", "Android ${Build.VERSION.RELEASE} API${Build.VERSION.SDK_INT}", null),
             SettingEntry(SettingId.DeviceRam, "RAM", ram, null),
@@ -629,7 +635,7 @@ class SettingsRenderer(
                 SettingEntry(SettingId.PlayerKernelCheck, "播放器内核", "ExoPlayer", "当前设备不支持 IjkPlayer")
 
             IjkPlayerPlugin.InstallStatus.Installed ->
-                SettingEntry(SettingId.PlayerKernelCheck, "播放器内核", "ExoPlayer / IjkPlayer", "内核已内置，可在「播放设置」中切换")
+                SettingEntry(SettingId.PlayerKernelCheck, "播放器内核", "ExoPlayer / IjkPlayer", "可在「其他设置」中切换内核")
         }
     }
 
@@ -665,7 +671,7 @@ class SettingsRenderer(
         val title = "检查更新"
         val defaultDesc = "检查新版本并下载安装"
         return when (val checkState = state.testUpdateCheckState) {
-            TestUpdateCheckState.Idle -> SettingEntry(SettingId.CheckUpdate, title, "点击检查", defaultDesc)
+            TestUpdateCheckState.Idle -> SettingEntry(SettingId.CheckUpdate, title, "立即检查", defaultDesc)
             TestUpdateCheckState.Checking -> SettingEntry(SettingId.CheckUpdate, title, "检查中…", "正在获取更新日志…")
             TestUpdateCheckState.NoRelease ->
                 SettingEntry(SettingId.CheckUpdate, title, "暂无适用版本", "当前渠道尚无可下载的 NewBiL 版本")
@@ -674,16 +680,16 @@ class SettingsRenderer(
                 SettingEntry(
                     SettingId.CheckUpdate,
                     title,
-                    "已是最新版",
-                    "当前：$currentVersion / 最新：${checkState.latestVersion}",
+                    "暂无更新",
+                    "当前版本：$currentVersion / 渠道最新：${checkState.latestVersion}",
                 )
 
             is TestUpdateCheckState.UpdateAvailable ->
-                SettingEntry(SettingId.CheckUpdate, title, "新版本 ${checkState.latestVersion}", "当前：$currentVersion，点击更新")
+                SettingEntry(SettingId.CheckUpdate, title, "新版本 ${checkState.latestVersion}", "当前版本：$currentVersion，选择查看更新内容")
 
             is TestUpdateCheckState.Error -> {
                 val msg = checkState.message.trim().take(80)
-                val desc = if (msg.isBlank()) "检查失败，点击重试" else "检查失败，点击重试（$msg）"
+                val desc = if (msg.isBlank()) "请重试" else "$msg，请重试"
                 SettingEntry(SettingId.CheckUpdate, title, "检查失败", desc)
             }
         }

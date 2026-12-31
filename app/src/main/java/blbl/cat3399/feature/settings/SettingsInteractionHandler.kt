@@ -252,7 +252,7 @@ class SettingsInteractionHandler(
     private fun startConfigExport(mode: AppConfigBackup.ExportMode) {
         if (!ensureConfigTransferIdle()) return
         if (mode == AppConfigBackup.ExportMode.CONFIG_WITH_CREDENTIALS && BiliClient.accounts.isGuest) {
-            AppToast.show(activity, "游客模式不导出登录状态，请先切回本人帐号")
+            AppToast.show(activity, "游客模式无法导出登录状态，请先切换账号")
             return
         }
         val prepared = prepareConfigExport(mode)
@@ -327,7 +327,7 @@ class SettingsInteractionHandler(
         AppPopup.message(
             context = activity,
             title = "未找到文件选择器",
-            message = "请安装支持文件选择的文件管理器（如 Material Files），然后返回此处重新导入配置。",
+            message = "请安装支持文件选择的文件管理器，再重新导入配置。",
             positiveText = "关闭",
         )
     }
@@ -739,8 +739,8 @@ class SettingsInteractionHandler(
             SettingId.MainBackFocusScheme -> {
                 val options =
                     listOf(
-                        blbl.cat3399.core.prefs.AppPrefs.MAIN_BACK_FOCUS_SCHEME_A to "回到当前所属Tab",
-                        blbl.cat3399.core.prefs.AppPrefs.MAIN_BACK_FOCUS_SCHEME_B to "回到Tab0内容区",
+                        blbl.cat3399.core.prefs.AppPrefs.MAIN_BACK_FOCUS_SCHEME_A to "回到当前标签页",
+                        blbl.cat3399.core.prefs.AppPrefs.MAIN_BACK_FOCUS_SCHEME_B to "回到首个标签页内容区",
                         blbl.cat3399.core.prefs.AppPrefs.MAIN_BACK_FOCUS_SCHEME_C to "回到侧边栏",
                     )
                 showChoiceDialog(
@@ -760,8 +760,8 @@ class SettingsInteractionHandler(
                     listOf(
                         AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_MANUAL to "手动选择",
                         AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_WATCH_LATER to "添加到稍后再看",
-                        AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_OPEN_DETAIL to "进入详情页",
-                        AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_OPEN_UP to "进入UP主页",
+                        AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_OPEN_DETAIL to "查看视频详情",
+                        AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_OPEN_UP to "查看 UP 主页",
                         AppPrefs.VIDEO_CARD_LONG_PRESS_ACTION_DISMISS to "不感兴趣",
                     )
                 showChoiceDialog(
@@ -1499,7 +1499,7 @@ class SettingsInteractionHandler(
                         blbl.cat3399.core.prefs.AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_ADVANCED to "更多设置",
                     )
                 showChoiceDialog(
-                    title = "下键呼出OSD后焦点",
+                    title = "按 ↓ 打开控制栏时的焦点",
                     items = options.map { it.second },
                     current = SettingsText.downKeyOsdFocusTargetText(prefs.playerDownKeyOsdFocusTarget),
                 ) { selected ->
@@ -1594,6 +1594,16 @@ class SettingsInteractionHandler(
             )
             SettingId.PlayerKernelCheck -> Unit
 
+            SettingId.UpdateChannel -> {
+                AppPopup.singleChoice(activity, entry.title, SettingsConstants.updateChannels, if (prefs.includePrereleases) 1 else 0) { index, _ ->
+                    val include = index == 1
+                    if (include != prefs.includePrereleases) {
+                        prefs.includePrereleases = include
+                        resetUpdateCheck(entry.id)
+                    }
+                }
+            }
+
             SettingId.UpdateMirror -> showUpdateMirrors()
 
             SettingId.CheckUpdate -> {
@@ -1616,6 +1626,15 @@ class SettingsInteractionHandler(
         }
     }
 
+    private fun resetUpdateCheck(focusId: SettingId) {
+        testUpdateCheckJob?.cancel()
+        testUpdateCheckJob = null
+        state.testUpdateCheckState = TestUpdateCheckState.Idle
+        state.testUpdateCheckedAtMs = -1L
+        // Rendering About starts a fresh check only when automatic checks are enabled.
+        renderer.refreshSection(focusId)
+    }
+
     private fun showUpdateMirrors() {
         val prefs = BiliClient.prefs
         val presets = ApkUpdater.mirrorPresets
@@ -1635,10 +1654,7 @@ class SettingsInteractionHandler(
             if (custom.isNotEmpty()) prefs.savedCustomUpdateMirror = custom
             prefs.updateMirror = mirror
             prefs.autoUpdateMirror = automatic
-            testUpdateCheckJob?.cancel()
-            state.testUpdateCheckState = TestUpdateCheckState.Idle
-            state.testUpdateCheckedAtMs = 0L
-            renderer.refreshSection(SettingId.UpdateMirror)
+            resetUpdateCheck(SettingId.UpdateMirror)
         }
         var selected: Int? = null
         AppPopup.singleChoice(activity, "GitHub 更新镜像", options, checked, onDismiss = {
@@ -2090,7 +2106,7 @@ class SettingsInteractionHandler(
                 var captureView: TextView? = null
                 AppPopup.custom(
                     context = activity,
-                    title = "请按下要绑定的按键",
+                    title = "绑定快捷键",
                     cancelable = true,
                     actions = emptyList(),
                     preferredActionRole = null,
@@ -2106,7 +2122,7 @@ class SettingsInteractionHandler(
                         LayoutInflater.from(dialogContext)
                             .inflate(blbl.cat3399.R.layout.view_player_custom_shortcut_key_capture, null, false) as TextView
                     captureView = tv
-                    tv.text = "请按下要绑定的按键\n（返回键取消）"
+                    tv.text = "按下要绑定的按键，按返回键取消"
                     tv.setOnKeyListener { _, keyCode, event ->
                         if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                         if (event.repeatCount > 0) return@setOnKeyListener true
@@ -2929,13 +2945,14 @@ class SettingsInteractionHandler(
             activity.lifecycleScope.launch {
                 try {
                     val update = ApkUpdater.fetchLatestUpdate()
+                    currentCoroutineContext().ensureActive()
                     val latest = update.versionName
                     val current = BuildConfig.VERSION_NAME
                     state.testUpdateCheckState =
                         when {
                             update.versions.isEmpty() -> TestUpdateCheckState.NoRelease
                             ApkUpdater.isRemoteNewer(latest, current) -> TestUpdateCheckState.UpdateAvailable(update)
-                            else -> TestUpdateCheckState.Latest(latest)
+                            else -> TestUpdateCheckState.Latest(update.displayVersion)
                         }
                     state.testUpdateCheckedAtMs = System.currentTimeMillis()
                     if (promptIfUpdate && state.testUpdateCheckState is TestUpdateCheckState.UpdateAvailable) {
@@ -2946,6 +2963,7 @@ class SettingsInteractionHandler(
                 } catch (_: CancellationException) {
                     return@launch
                 } catch (t: Throwable) {
+                    currentCoroutineContext().ensureActive()
                     state.testUpdateCheckState = TestUpdateCheckState.Error(t.message ?: "检查失败")
                     state.testUpdateCheckedAtMs = System.currentTimeMillis()
                 }
