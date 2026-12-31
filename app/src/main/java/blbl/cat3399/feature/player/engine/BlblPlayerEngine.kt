@@ -71,6 +71,8 @@ internal interface BlblPlayerEngine {
 
         fun onVideoTrackChanged(qn: Int, codecid: Int) {}
 
+        fun onVideoQualityRestoring(requestedQn: Int, previousQn: Int) {}
+
         fun onRenderedFirstFrame() {}
     }
 }

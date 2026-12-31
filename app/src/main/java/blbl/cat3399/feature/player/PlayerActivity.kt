@@ -1036,6 +1036,16 @@ class PlayerActivity : BaseActivity() {
                     binding.ijkAspect.setAspectRatio(width.toFloat() / height.toFloat())
                 }
 
+                override fun onVideoQualityRestoring(requestedQn: Int, previousQn: Int) {
+                    if (engine !== player || isPlayerTeardownInProgress()) return
+                    pendingResolutionSuccessHintQn = null
+                    session = session.copy(targetQn = previousQn)
+                    val message = "${qnLabel(requestedQn)} 解码失败，正在恢复 ${qnLabel(previousQn)}"
+                    debug.lastQualityFailure = message
+                    AppToast.show(this@PlayerActivity, message)
+                    refreshSettingsPanel()
+                }
+
                 override fun onVideoTrackChanged(qn: Int, codecid: Int) {
                     trace?.log("player:videoTrack", "qn=$qn codecid=$codecid pos=${engine.currentPosition}ms")
                     applyResolutionFallbackIfNeeded(requestedQn = session.targetQn, actualQn = qn)

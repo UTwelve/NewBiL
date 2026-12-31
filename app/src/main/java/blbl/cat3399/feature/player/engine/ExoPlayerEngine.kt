@@ -113,11 +113,15 @@ internal class ExoPlayerEngine(
     private val listeners: MutableSet<BlblPlayerEngine.Listener> = CopyOnWriteArraySet()
     private var seamlessQualitySource: Boolean = false
     private var seamlessAvailableQns: Set<Int> = emptySet()
-    private var seamlessAvailableTracks: Set<Pair<Int, Int>> = emptySet()
     private var pendingSeamlessQn: Int? = null
     private var currentSeamlessCodecid: Int? = null
-    private var appliedSeamlessQn: Int? = null
-    private var appliedSeamlessCodecid: Int? = null
+    private data class Candidate(val group: Tracks.Group, val index: Int, val option: VideoOption) {
+        fun overrideTrack() = TrackSelectionOverride(group.mediaTrackGroup, listOf(index))
+    }
+    private data class ManualTrial(val requestedQn: Int, val previous: Candidate)
+    private var manualTrial: ManualTrial? = null
+    internal var lastVideoSelection: String? = null
+        private set
     private var qualitySwitchTargetQn: Int? = null
     private var qualitySwitchStartedAtMs: Long = 0L
     private var qualitySwitchStartedPositionMs: Long = 0L
@@ -185,49 +189,32 @@ internal class ExoPlayerEngine(
             AppLog.w("QualitySwitch", "engine reject qn=$qn reason=qn_not_available available=$seamlessAvailableQns")
             return false
         }
-        val activeCodecid = currentSeamlessCodecid
-        if (
-            activeCodecid != null &&
-            (qn to activeCodecid) in seamlessAvailableTracks &&
-            isVideoTrackKnownUnsupported(qn = qn, codecid = activeCodecid)
-        ) {
-            AppLog.w("QualitySwitch", "engine reject qn=$qn codecid=$activeCodecid reason=decoder_unsupported")
-            return false
-        }
+        if (!applyVideoSelection(exoPlayer.currentTracks, qn, manual = true)) return false
         qualitySwitchTargetQn = qn
         qualitySwitchStartedAtMs = SystemClock.elapsedRealtime()
         qualitySwitchStartedPositionMs = exoPlayer.currentPosition
         qualitySwitchFormatChangedAtMs = 0L
-        pendingSeamlessQn = qn
-        if (activeCodecid != null && (qn to activeCodecid) in seamlessAvailableTracks) {
-            seamlessQualityController.setTarget(qn, activeCodecid)
-            AppLog.i(
-                "QualitySwitch",
-                "controller request qn=$qn codecid=$activeCodecid pos=${exoPlayer.currentPosition} buffered=${exoPlayer.bufferedPosition}",
-            )
-            return true
-        }
-        AppLog.i(
-            "QualitySwitch",
-            "engine accept qn=$qn currentCodec=$currentSeamlessCodecid pos=${exoPlayer.currentPosition} " +
-                "buffered=${exoPlayer.bufferedPosition} state=${exoPlayer.playbackState} available=$seamlessAvailableQns",
-        )
-        applyPendingSeamlessVideoOverride(exoPlayer.currentTracks)
         return true
     }
 
-    private fun isVideoTrackKnownUnsupported(qn: Int, codecid: Int): Boolean {
-        var matchingTrackFound = false
-        exoPlayer.currentTracks.groups.forEach { group ->
-            if (group.type != C.TRACK_TYPE_VIDEO) return@forEach
-            for (trackIndex in 0 until group.length) {
-                val parsed = DashMpdGenerator.parseVideoRepresentationId(group.getTrackFormat(trackIndex).id) ?: continue
-                if (parsed.first != qn || parsed.second != codecid) continue
-                matchingTrackFound = true
-                if (group.isTrackSupported(trackIndex)) return false
-            }
-        }
-        return matchingTrackFound
+    private fun restoreAfterVideoError(error: PlaybackException): Boolean {
+        val trial = manualTrial ?: return false
+        val renderer = error as? androidx.media3.exoplayer.ExoPlaybackException ?: return false
+        val failed = renderer.rendererFormat ?: return false
+        if (renderer.type != androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER ||
+            failed.sampleMimeType?.startsWith("video/") != true) return false
+        val failedQn = DashMpdGenerator.parseVideoRepresentationId(failed.id)?.first
+        if (failedQn != null && failedQn != trial.requestedQn) return false
+        manualTrial = null
+        qualitySwitchTargetQn = null
+        val previous = trial.previous
+        lastVideoSelection = "手动试播失败 · ${error.errorCodeName} · 恢复原轨道"
+        seamlessQualityController.setTarget(previous.option.qn, previous.option.codec)
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+            .setOverrideForType(previous.overrideTrack()).build()
+        listeners.forEach { it.onVideoQualityRestoring(trial.requestedQn, previous.option.qn) }
+        exoPlayer.prepare()
+        return true
     }
 
     override var repeatMode: Int
@@ -240,6 +227,7 @@ internal class ExoPlayerEngine(
         exoPlayer.addListener(
             object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
+                    if (restoreAfterVideoError(error)) return
                     val failedFormat = when (val cause = error.cause) {
                         is AudioSink.InitializationException -> cause.format
                         is AudioSink.WriteException -> cause.format
@@ -283,7 +271,7 @@ internal class ExoPlayerEngine(
                     if (qualitySwitchTargetQn != null) {
                         AppLog.i("QualitySwitch", "tracks changed targetQn=$qualitySwitchTargetQn ${describeVideoTracks(tracks)}")
                     }
-                    applyPendingSeamlessVideoOverride(tracks)
+                    pendingSeamlessQn?.let { applyVideoSelection(tracks, it, manual = false) }
                 }
             },
         )
@@ -392,12 +380,11 @@ internal class ExoPlayerEngine(
         )
         seamlessQualitySource = false
         seamlessAvailableQns = emptySet()
-        seamlessAvailableTracks = emptySet()
+        manualTrial = null
+        lastVideoSelection = null
         seamlessQualityController.setTarget(0, 0)
         pendingSeamlessQn = null
         currentSeamlessCodecid = null
-        appliedSeamlessQn = null
-        appliedSeamlessCodecid = null
         qualitySwitchTargetQn = null
         qualitySwitchStartedAtMs = 0L
         qualitySwitchStartedPositionMs = 0L
@@ -626,6 +613,9 @@ internal class ExoPlayerEngine(
         exoPlayer.trackSelectionParameters =
             exoPlayer.trackSelectionParameters
                 .buildUpon()
+                // A TV may expose only a 1080p UI viewport. Do not prune 4K DASH tracks
+                // by UI size. Renderer support is still checked for every representation.
+                .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, true)
                 .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                 .build()
         setMediaSource(
@@ -634,7 +624,6 @@ internal class ExoPlayerEngine(
         )
         seamlessQualitySource = true
         seamlessAvailableQns = videos.mapTo(LinkedHashSet()) { it.qn }
-        seamlessAvailableTracks = videos.mapTo(LinkedHashSet()) { it.qn to it.codecid }
         pendingSeamlessQn = dash.qn
         currentSeamlessCodecid = dash.codecid
         seamlessQualityController.setTarget(dash.qn, dash.codecid)
@@ -646,60 +635,51 @@ internal class ExoPlayerEngine(
         )
     }
 
-    private fun applyPendingSeamlessVideoOverride(tracks: Tracks) {
-        val targetQn = pendingSeamlessQn ?: return
-        if (!seamlessQualitySource) return
-        val activeCodecid = currentSeamlessCodecid
-        if (activeCodecid != null && (targetQn to activeCodecid) in seamlessAvailableTracks) {
-            AppLog.i("QualitySwitch", "controller keeps sample stream qn=$targetQn codecid=$activeCodecid")
-            return
-        }
-
-        data class Candidate(
-            val group: Tracks.Group,
-            val trackIndex: Int,
-            val qn: Int,
-            val codecid: Int,
-        )
-
+    private fun applyVideoSelection(tracks: Tracks, targetQn: Int, manual: Boolean): Boolean {
+        if (!seamlessQualitySource) return false
         val candidates = ArrayList<Candidate>()
         tracks.groups.forEach { group ->
             if (group.type != C.TRACK_TYPE_VIDEO) return@forEach
             for (trackIndex in 0 until group.length) {
                 val (qn, codecid) = DashMpdGenerator.parseVideoRepresentationId(group.getTrackFormat(trackIndex).id) ?: continue
-                if (qn == targetQn && group.isTrackSupported(trackIndex)) {
-                    candidates += Candidate(group = group, trackIndex = trackIndex, qn = qn, codecid = codecid)
-                }
+                val option = VideoOption(qn, codecid, group.isTrackSelected(trackIndex), group.isTrackSupported(trackIndex),
+                    group.getTrackSupport(trackIndex) == C.FORMAT_EXCEEDS_CAPABILITIES)
+                candidates += Candidate(group, trackIndex, option)
             }
         }
-        val candidate =
-            candidates.firstOrNull { it.codecid == currentSeamlessCodecid }
-                ?: candidates.firstOrNull()
-                ?: run {
-                    AppLog.w(
-                        "QualitySwitch",
-                        "override missing targetQn=$targetQn currentCodec=$currentSeamlessCodecid ${describeVideoTracks(tracks)}",
-                    )
-                    return
-                }
-        if (appliedSeamlessQn == candidate.qn && appliedSeamlessCodecid == candidate.codecid) {
-            AppLog.i("QualitySwitch", "override unchanged qn=${candidate.qn} codecid=${candidate.codecid}")
-            return
+        if (candidates.isEmpty()) return false
+        pendingSeamlessQn = null
+        val from = if (manual) DashMpdGenerator.parseVideoRepresentationId(exoPlayer.videoFormat?.id) else null
+        val plan = planVideoSelection(candidates.map { it.option }, targetQn, currentSeamlessCodecid, from)
+        val support = candidates.map { it.option }.filter { it.qn == targetQn }.map {
+            val codec = when (it.codec) { 7 -> "AVC"; 12 -> "HEVC"; 13 -> "AV1"; else -> "编码 ${it.codec}" }
+            val state = when { it.supported -> "支持"; it.exceeds -> "超出上报能力"; else -> "不支持" }
+            "$codec $state"
+        }.distinct().joinToString(" / ").ifEmpty { "无匹配轨道" }
+        val params = exoPlayer.trackSelectionParameters
+        val needsOverride = plan != null && (!candidates[plan.index].option.selected ||
+            params.overrides.keys.any { it.type == C.TRACK_TYPE_VIDEO })
+        val route = when {
+            plan == null -> "不可切换"
+            plan.rollbackIndex != null -> "手动试播"
+            needsOverride -> "指定轨道"
+            else -> "自适应组内切换"
         }
-
-        val override = TrackSelectionOverride(candidate.group.mediaTrackGroup, listOf(candidate.trackIndex))
-        exoPlayer.trackSelectionParameters =
-            exoPlayer.trackSelectionParameters
-                .buildUpon()
-                .setOverrideForType(override)
-                .build()
-        appliedSeamlessQn = candidate.qn
-        appliedSeamlessCodecid = candidate.codecid
-        AppLog.i(
-            "QualitySwitch",
-            "override applied qn=${candidate.qn} codecid=${candidate.codecid} trackIndex=${candidate.trackIndex} " +
-                "pos=${exoPlayer.currentPosition} buffered=${exoPlayer.bufferedPosition} state=${exoPlayer.playbackState}",
-        )
+        lastVideoSelection = "${blbl.cat3399.feature.player.qnLabel(targetQn)} · $route · $support"
+        if (plan == null) {
+            AppLog.w("QualitySwitch", "no viable track qn=$targetQn manual=$manual ${describeVideoTracks(tracks)}")
+            return false
+        }
+        val candidate = candidates[plan.index]
+        manualTrial = plan.rollbackIndex?.let { ManualTrial(targetQn, candidates[it]) }
+        seamlessQualityController.setTarget(targetQn, candidate.option.codec)
+        // A request can only ride the current adaptive stream if it really contains the track.
+        // A rapid second request must also replace any not-yet-applied fixed override.
+        if (needsOverride) {
+            exoPlayer.trackSelectionParameters = params.buildUpon().setOverrideForType(candidate.overrideTrack()).build()
+        }
+        AppLog.i("QualitySwitch", "target=$targetQn codec=${candidate.option.codec} selected=${candidate.option.selected} trial=${manualTrial != null}")
+        return true
     }
 
     private fun describeVideoTracks(tracks: Tracks): String {

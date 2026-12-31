@@ -1,7 +1,9 @@
 package blbl.cat3399.feature.settings
 
+import android.content.Context
 import android.os.Build
 import android.view.Display
+import androidx.core.view.DisplayCompat
 import java.util.Locale
 
 internal data class DeviceMode(val width: Int, val height: Int, val hz: Float) {
@@ -40,10 +42,26 @@ internal fun hdrText(types: IntArray?): String {
     }.joinToString("\n")
 }
 
-internal data class DeviceDisplay(val current: String, val highest: String, val rates: String, val hdr: String)
+internal data class DeviceDisplay(val current: String, val highest: String, val rates: String, val hdr: String, val sizeNote: String)
+
+// DisplayCompat can correct an underreported Android TV mode. It cannot observe the
+// final composition or HDMI signal, and must never replace the raw Android readings.
+internal fun displaySizeNote(nativeModes: List<DeviceMode>, compatWidth: Int?, compatHeight: Int?): String {
+    val raw = highestMode(nativeModes)
+    val estimate = if (compatWidth != null && compatHeight != null && compatWidth > 0 && compatHeight > 0 &&
+        (raw == null || compatWidth.toLong() * compatHeight > raw.width.toLong() * raw.height)) {
+        "兼容检测：${compatWidth}×${compatHeight}（估计）。"
+    } else ""
+    return estimate + "系统模式不代表面板规格或最终输出。"
+}
+
+internal fun querySizeNote(context: Context, display: Display?, nativeModes: List<DeviceMode>): String {
+    val mode = display?.let { runCatching { DisplayCompat.getMode(context, it) }.getOrNull() }
+    return displaySizeNote(nativeModes, mode?.physicalWidth, mode?.physicalHeight)
+}
 
 @Suppress("DEPRECATION")
-internal fun queryDeviceDisplay(display: Display?): DeviceDisplay {
+internal fun queryDeviceDisplay(context: Context, display: Display?): DeviceDisplay {
     val current = if (Build.VERSION.SDK_INT >= 23) runCatching {
         display?.mode?.let { DeviceMode(it.physicalWidth, it.physicalHeight, it.refreshRate) }
     }.getOrNull() else null
@@ -63,5 +81,6 @@ internal fun queryDeviceDisplay(display: Display?): DeviceDisplay {
         highest = highestMode(modes.orEmpty())?.text() ?: "未知",
         rates = refreshRatesText(rates),
         hdr = hdrText(hdr),
+        sizeNote = querySizeNote(context, display, modes.orEmpty()),
     )
 }

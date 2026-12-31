@@ -51,6 +51,37 @@ class AudioOutputPolicyTest {
     }
 
     @Test
+    fun jocFailureStaysOnPcmAcrossSpeedAndBalanceChangesUntilSourceReset() {
+        val policy = AudioOutputPolicy(AudioOutputMode.Auto, balanceEnabled = false)
+        assertTrue(policy.retryAsPcm("audio/eac3-joc"))
+        policy.normalSpeed = false
+        policy.balanceEnabled = true
+        assertEquals("压缩音频输出失败", policy.pcmReason)
+        policy.normalSpeed = true
+        policy.balanceEnabled = false
+        assertFalse(policy.allowsSinkFormat("audio/eac3-joc"))
+        assertFalse(policy.retryAsPcm("audio/eac3"))
+        assertTrue(policy.allowsSinkFormat("audio/raw"))
+        policy.resetForSource()
+        assertTrue(policy.allowsSinkFormat("audio/eac3-joc"))
+    }
+
+    @Test
+    fun sourceResetDoesNotOverrideSpeedOrBalanceOrConsumeRetry() {
+        val policy = AudioOutputPolicy(AudioOutputMode.Auto, balanceEnabled = true)
+        policy.normalSpeed = false
+        policy.resetForSource()
+        assertEquals("倍速播放", policy.pcmReason)
+        assertFalse(policy.retryAsPcm("audio/eac3-joc"))
+        policy.normalSpeed = true
+        assertEquals("音量均衡", policy.pcmReason)
+        assertFalse(policy.allowsSinkFormat("audio/eac3-joc"))
+        assertTrue(policy.allowsSinkFormat("audio/raw"))
+        policy.balanceEnabled = false
+        assertTrue(policy.retryAsPcm("audio/eac3-joc"))
+    }
+
+    @Test
     fun onlyConfirmedEncodedNonOffloadedTracksAreReportedAsPassthrough() {
         assertEquals("系统直通", audioOutputRoute(C.ENCODING_E_AC3_JOC, false, null))
         assertEquals("硬件卸载", audioOutputRoute(C.ENCODING_E_AC3, true, null))

@@ -208,10 +208,19 @@ private fun ExoPlayerEngine.legacyQualityFallback(qn: Int): LegacyQualityFallbac
 internal fun PlayerActivity.applyResolutionSetting(qn: Int) {
     val engine = player
     val fallback = (engine as? ExoPlayerEngine)?.takeIf { it.isSeamlessQualitySource }?.legacyQualityFallback(qn)
+    // Media3 distinguishes a decoder that reports a lower limit from a missing decoder.
+    // Never persist an above-limit trial or pass it to the unrestricted legacy reload.
+    if (fallback?.unsupported == true && qn in lastAvailableQns && engine?.selectVideoQuality(qn) == true) {
+        session = session.copy(targetQn = qn)
+        pendingResolutionSuccessHintQn = qn
+        showSeekHint("超出系统上报的解码能力，正在尝试 ${qnLabel(qn)}…", hold = false)
+        refreshSettingsPanel()
+        return
+    }
     if (fallback != null && (fallback.unsupported || qn !in lastAvailableQns)) {
         pendingResolutionSuccessHintQn = null
         AppLog.w("QualitySwitch", "skip qn=$qn unsupported=${fallback.unsupported} sourceQns=$lastAvailableQns")
-        val message = if (fallback.unsupported) "当前内核不支持该画质，请尝试其他编码或内核" else "当前片源未提供该画质"
+        val message = if (qn !in lastAvailableQns) "当前片源未提供该画质" else "没有可安全切换的轨道，请尝试其他编码或内核"
         debug.lastQualityFailure = "${qnLabel(qn)}：$message"
         AppToast.show(this, message)
         return

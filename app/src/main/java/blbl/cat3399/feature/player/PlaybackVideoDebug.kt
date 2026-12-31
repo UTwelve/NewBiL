@@ -18,6 +18,8 @@ import blbl.cat3399.databinding.ActivityPlayerBinding
 import blbl.cat3399.feature.player.engine.BlblPlayerEngine
 import blbl.cat3399.feature.player.engine.ExoPlayerEngine
 import blbl.cat3399.feature.player.engine.IjkPlayerEngine
+import blbl.cat3399.feature.settings.DeviceMode
+import blbl.cat3399.feature.settings.querySizeNote
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -85,11 +87,13 @@ internal fun ActivityPlayerBinding.playbackDisplayDetails(
     val display = root.display
     val maxMode = if (Build.VERSION.SDK_INT >= 23) runCatching {
         display?.supportedModes?.maxByOrNull { it.physicalWidth.toLong() * it.physicalHeight }
-            ?.let { "${it.physicalWidth}×${it.physicalHeight}" }
+            ?.let { DeviceMode(it.physicalWidth, it.physicalHeight, it.refreshRate) }
     }.getOrNull() else null
     return buildString {
         append(view).append(" · 界面 ").append(debugSize(root.width, root.height))
-        append(" · 系统上报最高 ").append(maxMode ?: "未知").append(" · 窗口亮度 ").append(setting)
+        append(" · 系统上报最高 ").append(debugSize(maxMode?.width, maxMode?.height)).append(" · 窗口亮度 ").append(setting)
+        // Probe only on a user-requested VOD snapshot, not in the live per-second overlay.
+        if (audioSelection != null) append('\n').append(querySizeNote(activity, display, listOfNotNull(maxMode)))
         append('\n').append(videoLabel(engine))
         append('\n')
         if (audioSelection != null) append("音质选流 ").append(audioSelection).append(" · ")

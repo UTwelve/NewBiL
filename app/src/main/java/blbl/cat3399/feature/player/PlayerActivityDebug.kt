@@ -129,7 +129,10 @@ private fun PlayerActivity.buildDebugText(engine: BlblPlayerEngine, detailed: Bo
         if (value.isNotBlank()) text.append('　').append(value)
     }
     row(quality.heading(debugSize(width, height), rate, compact = !detailed), "", warning = quality.differs)
-    if (detailed) debug.lastQualityFailure?.let { row("最近切换失败", it, warning = true) }
+    if (detailed) {
+        (engine as? ExoPlayerEngine)?.lastVideoSelection?.let { row("视频选轨", it) }
+        debug.lastQualityFailure?.let { row("最近切换失败", it, warning = true) }
+    }
     row("视频", "$kernel · 实际编码 $codec · 偏好编码 $preferred")
     if (!detailed) {
         format?.colorInfo?.let { row("色彩", colorLabel(it.colorSpace, it.colorTransfer, it.colorRange, it.lumaBitdepth)) }

@@ -588,7 +588,7 @@ class SettingsRenderer(
                 deviceEntries(
                     screen = screen,
                     ram = runCatching { SettingsText.ramText(context) }.getOrDefault("未知"),
-                    modes = queryDeviceDisplay(display),
+                    modes = queryDeviceDisplay(context, display),
                     decoders = deviceDecoders,
                     audio = runCatching { queryDeviceAudio(context) }.getOrDefault(DeviceAudio("未知", "未知", "未知")),
                 )
@@ -615,7 +615,7 @@ class SettingsRenderer(
             SettingEntry(SettingId.DeviceRam, "RAM", ram, null),
             SettingEntry(SettingId.DeviceScreen, "应用 UI", screen, "界面尺寸不代表视频分辨率或面板物理分辨率。"),
             SettingEntry(SettingId.DeviceMode, "当前显示模式", modes?.current ?: pending, null),
-            SettingEntry(SettingId.DeviceMaxMode, "系统上报最高模式", modes?.highest ?: pending, "按像素数排序，同分辨率取最高刷新率。"),
+            SettingEntry(SettingId.DeviceMaxMode, "系统上报最高模式", modes?.highest ?: pending, modes?.sizeNote),
             SettingEntry(SettingId.DeviceRefreshRates, "支持刷新率（各模式汇总）", "", modes?.rates ?: pending),
             SettingEntry(SettingId.DeviceHdr, "HDR 显示能力（系统上报）", "", modes?.hdr ?: pending),
             SettingEntry(SettingId.DeviceDecoder, "H.264 $hw", decoders?.h264 ?: pending, "4K 指 3840×2160，4K60 指该尺寸下 60 帧/秒。系统未上报不代表不支持。"),
