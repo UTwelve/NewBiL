@@ -93,11 +93,17 @@ internal fun ActivityPlayerBinding.playbackDisplayDetails(
         append(view).append(" · 界面 ").append(debugSize(root.width, root.height))
         append(" · 系统上报最高 ").append(debugSize(maxMode?.width, maxMode?.height)).append(" · 窗口亮度 ").append(setting)
         // Probe only on a user-requested VOD snapshot, not in the live per-second overlay.
-        if (audioSelection != null) append('\n').append(querySizeNote(activity, display, listOfNotNull(maxMode)))
+        if (audioSelection != null) {
+            append('\n').append(querySizeNote(activity, display, listOfNotNull(maxMode)))
+            append("\n图表  ").append(videoHistogram.samplingSummary)
+        }
         append('\n').append(videoLabel(engine))
         append('\n')
         if (audioSelection != null) append("音质选流 ").append(audioSelection).append(" · ")
         append(playbackAudioDebug(engine).details)
+        if (audioSelection != null && engine is ExoPlayerEngine && engine.audioMeterRoute == MeterRoute.PASSTHROUGH) {
+            append("\n直通表示系统接收压缩音频，不代表接收端已渲染 Atmos。")
+        }
     }
 }
 
@@ -133,7 +139,12 @@ internal fun ActivityPlayerBinding.startPlaybackDebug(
                         if (!TextUtils.equals(tvDebug.text, text)) tvDebug.text = text
                     }
                     if (visible && videoHistogram.canSample && engine.playbackState == Player.STATE_READY) {
-                        videoHistogram.setAudioPeak(exo?.pollPcmPeak())
+                        val route = exo?.audioMeterRoute ?: MeterRoute.IJK
+                        val peak = if (engine.isPlaying && route.unavailable == null) exo?.pollPcmPeak() else {
+                            exo?.stopPcmPeak()
+                            null
+                        }
+                        videoHistogram.setAudioPeak(route, engine.isPlaying, peak)
                         videoHistogram.sample(videoLayer(engine))
                         sampling = true
                     } else if (sampling) {

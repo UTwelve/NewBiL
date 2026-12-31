@@ -1040,7 +1040,7 @@ class PlayerActivity : BaseActivity() {
                     if (engine !== player || isPlayerTeardownInProgress()) return
                     pendingResolutionSuccessHintQn = null
                     session = session.copy(targetQn = previousQn)
-                    val message = "${qnLabel(requestedQn)} 解码失败，正在恢复 ${qnLabel(previousQn)}"
+                    val message = "${qnLabel(requestedQn)} 试播未成功，正在恢复 ${qnLabel(previousQn)}"
                     debug.lastQualityFailure = message
                     AppToast.show(this@PlayerActivity, message)
                     refreshSettingsPanel()

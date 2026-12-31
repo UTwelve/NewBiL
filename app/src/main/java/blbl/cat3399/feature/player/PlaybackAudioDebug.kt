@@ -113,6 +113,14 @@ internal fun isPassthroughEncoding(encoding: Int): Boolean = when (encoding) {
     else -> false
 }
 
+internal fun meterRoute(encoding: Int, offload: Boolean): MeterRoute = when {
+    offload -> MeterRoute.OFFLOAD
+    isPassthroughEncoding(encoding) -> MeterRoute.PASSTHROUGH
+    encoding == C.ENCODING_PCM_16BIT || encoding == C.ENCODING_PCM_FLOAT -> MeterRoute.PCM
+    encoding == C.ENCODING_INVALID -> MeterRoute.UNKNOWN
+    else -> MeterRoute.OTHER
+}
+
 internal fun audioOutputRoute(encoding: Int, offload: Boolean, pcmReason: String?): String = when {
     offload -> "硬件卸载"
     isPassthroughEncoding(encoding) -> "系统直通"

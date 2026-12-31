@@ -11,6 +11,18 @@ internal data class VideoOption(
 
 internal data class VideoSelectionPlan(val index: Int, val rollbackIndex: Int? = null)
 
+/** A previous frame or a different codec at the same quality cannot confirm a trial. */
+internal class TrialTarget(val qn: Int, val codec: Int) {
+    private var inputMatched = false
+
+    fun onInput(track: Pair<Int, Int>?) {
+        inputMatched = matches(track)
+    }
+
+    fun matches(track: Pair<Int, Int>?): Boolean = track?.first == qn && track.second == codec
+    fun confirms(track: Pair<Int, Int>?): Boolean = inputMatched && matches(track)
+}
+
 internal fun planVideoSelection(
     options: List<VideoOption>,
     target: Int,

@@ -148,6 +148,9 @@ private fun PlayerActivity.buildDebugText(engine: BlblPlayerEngine, detailed: Bo
         val buffer = buffered?.takeIf { it >= 0 }?.let { String.format(Locale.US, "%.1f s", it / 1000.0) } ?: "未知"
         val shortHost = if (host != null && host.length > 32) host.take(31) + "…" else host ?: "未知"
         row("网络", "缓冲 $buffer · CDN $shortHost")
+        if (binding.debugOverlay.isLaidOut && !binding.videoHistogram.canSample) {
+            row("图表", "空间不足，已折叠")
+        }
         return text
     }
 

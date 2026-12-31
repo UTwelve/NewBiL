@@ -4,6 +4,7 @@ package blbl.cat3399.feature.player.engine
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
 import android.os.SystemClock
 import android.view.Surface
 import androidx.media3.common.C
@@ -40,6 +41,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.ParsingLoadable
+import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import blbl.cat3399.core.api.video.VideoMediaRequestProfile
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.net.BiliClient
@@ -53,6 +55,8 @@ import blbl.cat3399.feature.player.Playable
 import blbl.cat3399.feature.player.audioOutputRoute
 import blbl.cat3399.feature.player.audioTrackOutput
 import blbl.cat3399.feature.player.isPassthroughEncoding
+import blbl.cat3399.feature.player.MeterRoute
+import blbl.cat3399.feature.player.meterRoute
 import okhttp3.OkHttpClient
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -118,8 +122,31 @@ internal class ExoPlayerEngine(
     private data class Candidate(val group: Tracks.Group, val index: Int, val option: VideoOption) {
         fun overrideTrack() = TrackSelectionOverride(group.mediaTrackGroup, listOf(index))
     }
-    private data class ManualTrial(val requestedQn: Int, val previous: Candidate)
+    private data class ManualTrial(val target: TrialTarget, val previous: Candidate)
+    private val applicationHandler = Handler(exoPlayer.applicationLooper)
+    private var trialFrames: VideoFrameMetadataListener? = null
+    private val trialTimeout: Runnable = Runnable {
+        val trial = manualTrial ?: return@Runnable
+        if (exoPlayer.isPlaying) restoreTrial(trial, "未收到目标画面", retry = false)
+    }
     private var manualTrial: ManualTrial? = null
+        set(value) {
+            applicationHandler.removeCallbacks(trialTimeout)
+            trialFrames?.let { exoPlayer.clearVideoFrameMetadataListener(it) }
+            field = value
+            // Decoder reuse may not produce another first-frame callback. Observe only the
+            // trial and post the actual output format back from Media3's playback thread.
+            trialFrames = value?.let { trial ->
+                VideoFrameMetadataListener { _, _, format, _ ->
+                    val track = DashMpdGenerator.parseVideoRepresentationId(format.id)
+                    if (trial.target.matches(track)) applicationHandler.post {
+                        if (manualTrial === trial) confirmRenderedTrial()
+                    }
+                }
+            }
+            trialFrames?.let { exoPlayer.setVideoFrameMetadataListener(it) }
+            if (value != null && exoPlayer.isPlaying) applicationHandler.postDelayed(trialTimeout, 15_000L)
+        }
     internal var lastVideoSelection: String? = null
         private set
     private var qualitySwitchTargetQn: Int? = null
@@ -130,6 +157,8 @@ internal class ExoPlayerEngine(
     internal var audioDecoderName: String? = null
         private set
     private var encodedTrack = false
+    internal var audioMeterRoute = MeterRoute.UNKNOWN
+        private set
     private var lastAudioNotice: String? = null
     internal var lastAudioOutput: String? = null
         private set
@@ -197,24 +226,37 @@ internal class ExoPlayerEngine(
         return true
     }
 
+    private fun confirmRenderedTrial() {
+        val trial = manualTrial ?: return
+        val track = DashMpdGenerator.parseVideoRepresentationId(exoPlayer.videoFormat?.id)
+        if (!trial.target.confirms(track)) return
+        manualTrial = null
+        lastVideoSelection = lastVideoSelection?.replace("手动试播", "目标帧已送显")
+        listeners.forEach { it.onVideoTrackChanged(trial.target.qn, trial.target.codec) }
+    }
+
     private fun restoreAfterVideoError(error: PlaybackException): Boolean {
         val trial = manualTrial ?: return false
         val renderer = error as? androidx.media3.exoplayer.ExoPlaybackException ?: return false
         val failed = renderer.rendererFormat ?: return false
         if (renderer.type != androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER ||
             failed.sampleMimeType?.startsWith("video/") != true) return false
-        val failedQn = DashMpdGenerator.parseVideoRepresentationId(failed.id)?.first
-        if (failedQn != null && failedQn != trial.requestedQn) return false
+        val failedTrack = DashMpdGenerator.parseVideoRepresentationId(failed.id)
+        if (failedTrack != null && !trial.target.matches(failedTrack)) return false
+        restoreTrial(trial, error.errorCodeName, retry = true)
+        return true
+    }
+
+    private fun restoreTrial(trial: ManualTrial, reason: String, retry: Boolean) {
         manualTrial = null
         qualitySwitchTargetQn = null
         val previous = trial.previous
-        lastVideoSelection = "手动试播失败 · ${error.errorCodeName} · 恢复原轨道"
+        lastVideoSelection = "手动试播失败 · $reason · 恢复原轨道"
         seamlessQualityController.setTarget(previous.option.qn, previous.option.codec)
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
             .setOverrideForType(previous.overrideTrack()).build()
-        listeners.forEach { it.onVideoQualityRestoring(trial.requestedQn, previous.option.qn) }
-        exoPlayer.prepare()
-        return true
+        listeners.forEach { it.onVideoQualityRestoring(trial.target.qn, previous.option.qn) }
+        if (retry) exoPlayer.prepare()
     }
 
     override var repeatMode: Int
@@ -243,6 +285,9 @@ internal class ExoPlayerEngine(
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    // Pausing, buffering and waiting for focus are not failed decoder trials.
+                    applicationHandler.removeCallbacks(trialTimeout)
+                    if (manualTrial != null && isPlaying) applicationHandler.postDelayed(trialTimeout, 15_000L)
                     listeners.forEach { it.onIsPlayingChanged(isPlaying) }
                 }
 
@@ -278,6 +323,7 @@ internal class ExoPlayerEngine(
         exoPlayer.addAnalyticsListener(
             object : AnalyticsListener {
                 override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                    confirmRenderedTrial()
                     qualitySwitchTargetQn?.let { targetQn ->
                         AppLog.i(
                             "QualitySwitch",
@@ -295,7 +341,9 @@ internal class ExoPlayerEngine(
                     format: Format,
                     decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
                 ) {
-                    val (qn, codecid) = DashMpdGenerator.parseVideoRepresentationId(format.id) ?: return
+                    val input = DashMpdGenerator.parseVideoRepresentationId(format.id)
+                    manualTrial?.target?.onInput(input)
+                    val (qn, codecid) = input ?: return
                     val targetQn = qualitySwitchTargetQn
                     AppLog.i(
                         "QualitySwitch",
@@ -307,6 +355,7 @@ internal class ExoPlayerEngine(
                     )
                     if (targetQn == qn) qualitySwitchFormatChangedAtMs = SystemClock.elapsedRealtime()
                     currentSeamlessCodecid = codecid
+                    if (manualTrial != null) return
                     listeners.forEach { it.onVideoTrackChanged(qn = qn, codecid = codecid) }
                 }
 
@@ -325,6 +374,8 @@ internal class ExoPlayerEngine(
 
                 override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
                     val config = audioTrackConfig
+                    audioMeterRoute = meterRoute(config.encoding, config.offload)
+                    stopPcmPeak()
                     encodedTrack = config.offload || isPassthroughEncoding(config.encoding)
                     if (reopenIfPcmRequired()) return
                     val route = audioOutputRoute(config.encoding, config.offload, audioPolicy.pcmReason)
@@ -336,6 +387,8 @@ internal class ExoPlayerEngine(
                 override fun onAudioDisabled(eventTime: AnalyticsListener.EventTime, decoderCounters: DecoderCounters) {
                     // Track release callbacks can arrive after a replacement has already initialized.
                     encodedTrack = false
+                    audioMeterRoute = MeterRoute.UNKNOWN
+                    stopPcmPeak()
                     lastAudioOutput = null
                 }
 
@@ -370,6 +423,8 @@ internal class ExoPlayerEngine(
     override fun setSource(source: PlaybackSource) {
         audioPolicy.resetForSource()
         encodedTrack = false
+        audioMeterRoute = MeterRoute.UNKNOWN
+        stopPcmPeak()
         audioDecoderName = null
         lastAudioOutput = null
         lastAudioError = null
@@ -463,6 +518,8 @@ internal class ExoPlayerEngine(
     }
 
     override fun release() {
+        manualTrial = null
+        applicationHandler.removeCallbacksAndMessages(null)
         exoPlayer.release()
     }
 
@@ -491,6 +548,8 @@ internal class ExoPlayerEngine(
         if (!encodedTrack || audioPolicy.pcmReason == null) return false
         if (playbackState != Player.STATE_READY && playbackState != Player.STATE_BUFFERING) return false
         encodedTrack = false
+        audioMeterRoute = MeterRoute.UNKNOWN
+        stopPcmPeak()
         lastAudioOutput = null
         exoPlayer.stop()
         exoPlayer.prepare()
@@ -615,7 +674,7 @@ internal class ExoPlayerEngine(
                 .buildUpon()
                 // A TV may expose only a 1080p UI viewport. Do not prune 4K DASH tracks
                 // by UI size. Renderer support is still checked for every representation.
-                .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, true)
+                .clearViewportSizeConstraints()
                 .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                 .build()
         setMediaSource(
@@ -671,7 +730,7 @@ internal class ExoPlayerEngine(
             return false
         }
         val candidate = candidates[plan.index]
-        manualTrial = plan.rollbackIndex?.let { ManualTrial(targetQn, candidates[it]) }
+        manualTrial = plan.rollbackIndex?.let { ManualTrial(TrialTarget(targetQn, candidate.option.codec), candidates[it]) }
         seamlessQualityController.setTarget(targetQn, candidate.option.codec)
         // A request can only ride the current adaptive stream if it really contains the track.
         // A rapid second request must also replace any not-yet-applied fixed override.
