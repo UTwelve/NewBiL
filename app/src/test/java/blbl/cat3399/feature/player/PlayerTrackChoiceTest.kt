@@ -7,18 +7,28 @@ import org.junit.Test
 
 class PlayerTrackChoiceTest {
     @Test
-    fun menuMarksSourcePresenceNotDecoderSupport() {
-        assertEquals("4K 超清（片源提供）", resolutionChoiceLabel(120, setOf(80, 120)))
-        assertEquals("4K 超清", resolutionChoiceLabel(120, setOf(80)))
-        assertEquals("192K（片源提供）", audioChoiceLabel(30280, setOf(30280)))
-        assertEquals("杜比全景声", audioChoiceLabel(30250, setOf(30280)))
+    fun videoMenuOnlyShowsDistinctSourceQualitiesInMenuOrder() {
+        val options = PlaybackSettingChoices.videoMenu(listOf(120, 80, 120, 6, 0))
+        assertEquals(listOf("240P 极速", "1080P 高清", "4K 超清"), options.map(::qnLabel))
+        assertEquals(2, options.indexOf(120))
+        assertEquals(listOf(80), PlaybackSettingChoices.videoMenu(listOf(80)))
     }
 
     @Test
-    fun dolbyHintOnlySuggestsAnExistingNormalTrack() {
-        assertEquals("杜比全景声（片源提供，无声请试 192K）", audioChoiceLabel(30250, setOf(30250, 30280, 30232)))
-        assertEquals("杜比全景声（片源提供，无声请试 132K）", audioChoiceLabel(30250, setOf(30250, 30232, 30216)))
-        assertEquals("杜比全景声（片源提供，需设备支持杜比）", audioChoiceLabel(30250, setOf(30250, 30251)))
+    fun audioMenuUsesPlainLabelsWithoutUnavailableTracksOrAdvice() {
+        val options = PlaybackSettingChoices.audioMenu(listOf(30280, 30250, 30280))
+        assertEquals(listOf("杜比全景声", "192K"), options.map(::audioLabel))
+        assertEquals(1, options.indexOf(30280))
+        assertEquals(listOf("Hi-Res 无损"), PlaybackSettingChoices.audioMenu(listOf(30251)).map(::audioLabel))
+    }
+
+    @Test
+    fun emptySourceDoesNotFallBackToTheGlobalMenu() {
+        assertTrue(PlaybackSettingChoices.videoMenu(emptyList()).isEmpty())
+        assertTrue(PlaybackSettingChoices.audioMenu(emptyList()).isEmpty())
+        assertTrue(PlaybackSettingChoices.audioMenu(listOf(-1, 0)).isEmpty())
+        assertTrue(120 in PlaybackSettingChoices.resolutionQns)
+        assertTrue(30250 in PlaybackSettingChoices.audioTrackIds)
     }
 
     @Test

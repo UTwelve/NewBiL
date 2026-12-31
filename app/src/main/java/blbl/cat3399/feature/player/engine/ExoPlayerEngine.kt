@@ -342,7 +342,6 @@ internal class ExoPlayerEngine(
                     val route = audioOutputRoute(config.encoding, config.offload, audioPolicy.pcmReason)
                     val output = audioTrackOutput(config.encoding, config.channelConfig, config.sampleRate)
                     lastAudioOutput = "${audioPolicy.mode.label} · $route · $output"
-                    if (audioPolicy.mode == AudioOutputMode.Passthrough) notifyAudioOutput("$route · $output")
                 }
 
                 override fun onAudioDisabled(eventTime: AnalyticsListener.EventTime, decoderCounters: DecoderCounters) {

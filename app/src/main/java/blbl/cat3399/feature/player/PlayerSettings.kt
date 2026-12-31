@@ -560,8 +560,12 @@ private fun PlayerActivity.buildRootSettingsItems(
     subtitleSupported: Boolean,
 ): List<PlayerSettingsAdapter.SettingItem> {
     return listOfNotNull(
-        settingItem(PlayerSettingKeys.RESOLUTION, "画质", resolutionSubtitle()),
-        settingItem(PlayerSettingKeys.AUDIO_TRACK, "音质", audioSubtitle()),
+        PlaybackSettingChoices.videoMenu(lastAvailableQns).takeIf { it.isNotEmpty() }?.let { options ->
+            settingItem(PlayerSettingKeys.RESOLUTION, "画质", if (session.actualQn in options) resolutionSubtitle() else "—")
+        },
+        PlaybackSettingChoices.audioMenu(lastAvailableAudioIds).takeIf { it.isNotEmpty() }?.let { options ->
+            settingItem(PlayerSettingKeys.AUDIO_TRACK, "音质", if (session.actualAudioId in options) audioSubtitle() else "—")
+        },
         settingItem(PlayerSettingKeys.CODEC, "偏好编码", session.preferCodec),
         settingItem(PlayerSettingKeys.PLAYBACK_SPEED, "播放速度", String.format(Locale.US, "%.2fx", session.playbackSpeed)),
         settingItem(PlayerSettingKeys.PLAYBACK_MODE, "播放模式", playbackModeSubtitle()),
@@ -766,30 +770,31 @@ internal fun PlayerActivity.refreshSettingsPanel() {
 }
 
 internal fun PlayerActivity.showResolutionDialog() {
-    val docQns = PlaybackSettingChoices.resolutionQns
-    val available = lastAvailableQns.toSet()
-    val currentQn = selectedResolutionQn()
-    val currentIndex = docQns.indexOfFirst { it == currentQn }.takeIf { it >= 0 } ?: 0
+    val options = PlaybackSettingChoices.videoMenu(lastAvailableQns)
+    if (options.isEmpty()) return
+    val token = autoResumeToken
     showSettingsChoiceDialog(
-        title = "画质（播放需设备支持解码）",
-        options = docQns,
-        checkedIndex = currentIndex,
-        label = { qn -> resolutionChoiceLabel(qn, available) },
-    ) { qn -> applyResolutionSetting(qn) }
+        title = "画质",
+        options = options,
+        checkedIndex = options.indexOf(selectedResolutionQn()),
+        label = ::qnLabel,
+    ) { qn ->
+        if (token == autoResumeToken && qn in lastAvailableQns) applyResolutionSetting(qn)
+    }
 }
 
 internal fun PlayerActivity.showAudioDialog() {
-    val docIds = PlaybackSettingChoices.audioTrackIds
-    val available = lastAvailableAudioIds.toSet()
-    val currentId = selectedAudioTrackId()
-    val currentIndex = docIds.indexOfFirst { it == currentId }.takeIf { it >= 0 } ?: 0
-
+    val options = PlaybackSettingChoices.audioMenu(lastAvailableAudioIds)
+    if (options.isEmpty()) return
+    val token = autoResumeToken
     showSettingsChoiceDialog(
-        title = "音质（需设备和音响支持）",
-        options = docIds,
-        checkedIndex = currentIndex,
-        label = { id -> audioChoiceLabel(id, available) },
-    ) { id -> applyAudioTrackSetting(id) }
+        title = "音质",
+        options = options,
+        checkedIndex = options.indexOf(selectedAudioTrackId()),
+        label = ::audioLabel,
+    ) { id ->
+        if (token == autoResumeToken && id in lastAvailableAudioIds) applyAudioTrackSetting(id)
+    }
 }
 
 internal fun PlayerActivity.showCodecDialog() {
