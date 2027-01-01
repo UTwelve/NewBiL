@@ -36,6 +36,7 @@ import blbl.cat3399.core.prefs.PlayerCustomShortcut
 import blbl.cat3399.core.prefs.PlayerCustomShortcutAction
 import blbl.cat3399.core.prefs.PlayerCustomShortcutTrigger
 import blbl.cat3399.core.prefs.PlayerPlaybackModes
+import blbl.cat3399.core.prefs.UpdateDestination
 import blbl.cat3399.core.prefs.PlayerCustomShortcutsStore
 import blbl.cat3399.core.ui.AppToast
 import blbl.cat3399.core.ui.Immersive
@@ -1601,6 +1602,14 @@ class SettingsInteractionHandler(
                         prefs.includePrereleases = include
                         resetUpdateCheck(entry.id)
                     }
+                }
+            }
+
+            SettingId.UpdateDestination -> {
+                val choices = UpdateDestination.entries
+                AppPopup.singleChoice(activity, entry.title, choices.map { it.label }, choices.indexOf(prefs.updateDestination)) { index, _ ->
+                    prefs.updateDestination = choices[index]
+                    renderer.refreshSection(entry.id)
                 }
             }
 

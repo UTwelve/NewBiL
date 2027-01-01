@@ -122,6 +122,7 @@ enum class SettingId(
     ExportLogs("export_logs"),
     AutoUpdateCheckEnabled("auto_update_check_enabled"),
     UpdateChannel("update_channel"),
+    UpdateDestination("update_destination"),
     UpdateMirror("update_mirror"),
     CheckUpdate("check_update"),
 

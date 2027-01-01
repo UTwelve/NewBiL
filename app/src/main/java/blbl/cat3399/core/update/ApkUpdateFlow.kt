@@ -1,6 +1,8 @@
 package blbl.cat3399.core.update
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -12,11 +14,13 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import blbl.cat3399.R
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.net.BiliClient
+import blbl.cat3399.core.prefs.UpdateDestination
 import blbl.cat3399.core.ui.AppToast
 import blbl.cat3399.core.ui.popup.AppPopup
 import blbl.cat3399.core.ui.popup.PopupAction
@@ -137,6 +141,23 @@ object ApkUpdateFlow {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private suspend fun canSaveTo(activity: ComponentActivity, destination: UpdateDestination): Boolean {
+        if (!destination.needsRuntimePermission(Build.VERSION.SDK_INT)) return true
+        val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
+        if (ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED) return true
+        val granted = CompletableDeferred<Boolean>()
+        val launcher = activity.activityResultRegistry.register(
+            "newbil.update.export", ActivityResultContracts.RequestPermission(),
+        ) { granted.complete(it) }
+        return try {
+            launcher.launch(permission)
+            granted.await()
+        } finally {
+            launcher.unregister()
+        }
+    }
+
     fun startDownloadAndInstall(activity: ComponentActivity, update: ApkUpdater.RemoteUpdate): Job? {
         if (update.prerelease && !BiliClient.prefs.includePrereleases) {
             AppToast.show(activity, "更新渠道已变更，请重新检查更新")
@@ -158,6 +179,7 @@ object ApkUpdateFlow {
             return null
         }
 
+        val destination = BiliClient.prefs.updateDestination
         var pending: Job? = null
         val popup =
             AppPopup.progress(
@@ -173,7 +195,14 @@ object ApkUpdateFlow {
         val job =
             activity.lifecycleScope.launch {
                 try {
-                    ApkUpdater.markStarted(now)
+                    if (destination != UpdateDestination.CACHE) {
+                        activity.lifecycle.withResumed { ensureActive() }
+                        if (!canSaveTo(activity, destination)) {
+                            AppToast.showLong(activity, "未获得存储权限。请允许写入或将更新包保存位置改为应用缓存。")
+                            return@launch
+                        }
+                    }
+                    ApkUpdater.markStarted(System.currentTimeMillis())
                     val apkFile =
                         ApkUpdater.downloadApkToCache(
                             context = activity,
@@ -198,6 +227,22 @@ object ApkUpdateFlow {
                             }
                         }
 
+                    if (destination != UpdateDestination.CACHE) {
+                        popup.updateProgress(null)
+                        popup.updateStatus("正在保存到${destination.label}…")
+                        try {
+                            withContext(Dispatchers.IO) {
+                                ApkPublicCopy.save(activity.applicationContext, apkFile, update, destination)
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            AppLog.w("Update", "APK export failed: ${failure.javaClass.simpleName}")
+                            AppToast.showLong(activity, "无法保存到${destination.label}。请检查存储空间和权限，或改用应用缓存后重试。")
+                            return@launch
+                        }
+                        AppToast.show(activity, "更新包已保存到${destination.label}")
+                    }
                     activity.lifecycle.withResumed { ensureActive() }
                     popup.updateStatus("请在系统设置中允许 NewBiL 安装应用…")
                     if (!hasInstallPermission(activity)) {
@@ -206,7 +251,11 @@ object ApkUpdateFlow {
                     }
                     activity.lifecycle.withResumed { ensureActive() }
                     popup.updateStatus("正在复验并准备系统安装确认…")
-                    withContext(Dispatchers.IO) { ApkInstaller.install(activity, apkFile, update) }
+                    withContext(Dispatchers.IO) {
+                        ApkInstaller.install(activity, apkFile, update)
+                        // PackageInstaller now owns its own copy; keep the user-selected public APK.
+                        if (destination != UpdateDestination.CACHE) apkFile.delete()
+                    }
                 } catch (_: CancellationException) {
                     if (!activity.isDestroyed) AppToast.show(activity, "已取消更新")
                 } catch (e: Exception) {

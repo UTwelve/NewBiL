@@ -560,6 +560,12 @@ class SettingsRenderer(
                         "测试版可能不稳定。切回仅正式版后不会降级，需等待版本号更高的正式版。",
                     ),
                     SettingEntry(
+                        SettingId.UpdateDestination,
+                        "更新包保存位置",
+                        prefs.updateDestination.label,
+                        "默认使用应用缓存。选择公共目录后，校验通过的 APK 将保留在该目录，需手动删除。",
+                    ),
+                    SettingEntry(
                         SettingId.UpdateMirror,
                         "GitHub 更新镜像",
                         if (prefs.autoUpdateMirror) "自动择优" else prefs.updateMirror.ifEmpty { "仅直连" },

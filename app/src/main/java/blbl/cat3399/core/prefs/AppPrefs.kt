@@ -151,6 +151,10 @@ class AppPrefs internal constructor(
     // A shared config import must not opt this device into prereleases or a third-party mirror.
     private val updatePrefs by lazy { appContext.getSharedPreferences("newbil_updates", Context.MODE_PRIVATE) }
 
+    internal var updateDestination: UpdateDestination
+        get() = UpdateDestination.fromKey(updatePrefs.getString("apkDestination", null))
+        set(value) = updatePrefs.edit().putString("apkDestination", value.key).apply()
+
     // The main screen can remain alive across multiple channel changes, even a round trip.
     var updateChannelRevision: Long = 0
         private set

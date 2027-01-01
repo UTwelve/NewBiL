@@ -130,11 +130,14 @@ object ApkUpdater {
 
     private fun validVersion(version: String) = releaseVersion.matches(version) && version != "0.1.29"
 
-    private fun apkUrlFor(version: String, debug: Boolean): String {
+    internal fun apkFileName(version: String, debug: Boolean = BuildConfig.DEBUG): String {
         require(validVersion(version)) { "无效的更新版本" }
         val suffix = if (debug) "-debug" else ""
-        return "$RELEASES/download/v$version/NewBiL-v$version$suffix.apk"
+        return "NewBiL-v$version$suffix.apk"
     }
+
+    private fun apkUrlFor(version: String, debug: Boolean): String =
+        "$RELEASES/download/v$version/${apkFileName(version, debug)}"
 
     internal fun sources(
         mirror: String,
