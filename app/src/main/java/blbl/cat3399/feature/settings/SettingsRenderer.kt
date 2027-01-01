@@ -343,7 +343,7 @@ class SettingsRenderer(
                         SettingId.PlayerSeamlessQualitySwitchEnabled,
                         "无缝切换画质",
                         if (prefs.playerSeamlessQualitySwitchEnabled) "开" else "关",
-                        null,
+                        "ExoPlayer 点播切换异常时可关闭，重新打开视频后按所选画质单独加载。",
                     ),
                     SettingEntry(SettingId.PlayerSpeed, "默认播放速度", String.format(java.util.Locale.US, "%.2fx", prefs.playerSpeed), null),
                     SettingEntry(

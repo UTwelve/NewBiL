@@ -83,6 +83,44 @@ class DashMpdGeneratorTest {
         assertEquals(80 to 7, DashMpdGenerator.parseVideoRepresentationId("0:video_qn_80_codec_7_index_1:main"))
     }
 
+    @Test fun ordinaryModeKeepsTheChosen4kAndAudioDespiteHdAlternative() {
+        val range = DashSegmentBase(initialization = "0-999", indexRange = "1000-1200")
+        val hd = dash(range, range)
+        val selected = hd.copy(
+            videoUrl = "https://upos.example.com/4k.m4s",
+            videoUrlCandidates = listOf("https://upos.example.com/4k.m4s"),
+            videoTrackInfo = hd.videoTrackInfo.copy(width = 3840, height = 2160, codecs = "hvc1"),
+            qn = 120, codecid = 12,
+        )
+        val withAlternatives = selected.copy(videoRepresentations = listOf(hd, selected).map {
+            Playable.DashVideoRepresentation(it.videoUrl, it.videoUrlCandidates, it.videoMediaRequestProfile,
+                it.videoTrackInfo, it.qn, it.codecid, it.isDolbyVision)
+        })
+        val ordinary = PlaybackSource.Vod(withAlternatives, null, initialPositionMs = 42_000, seamlessQualitySwitchEnabled = false)
+        assertEquals(null, ordinary.seamlessDashOrNull())
+        val single = ordinary.playable as Playable.Dash
+        assertEquals(120, single.qn)
+        assertEquals(3840, single.videoTrackInfo.width)
+        assertEquals(2160, single.videoTrackInfo.height)
+        assertEquals("https://upos.example.com/4k.m4s", single.videoUrl)
+        assertEquals(hd.audioUrl, single.audioUrl)
+        assertEquals(42_000L, ordinary.initialPositionMs)
+        val multi = requireNotNull(ordinary.copy(seamlessQualitySwitchEnabled = true).seamlessDashOrNull())
+        val mpd = DashMpdGenerator.buildAdaptiveOnDemandMpd(multi, 60_000L)
+        assertTrue(mpd.contains("video_qn_120_codec_12_"))
+        assertTrue(mpd.contains("video_qn_80_codec_7_"))
+    }
+
+    @Test fun smallHeapUsesBoundedAllocationTargetAndNormalHeapIsUnchanged() {
+        val mib = 1024 * 1024
+        assertEquals(16 * mib, compactBufferTargetBytes(false, 64L * mib))
+        assertEquals(48 * mib, compactBufferTargetBytes(false, 192L * mib))
+        assertEquals(48 * mib, compactBufferTargetBytes(true, 512L * mib))
+        assertEquals(32 * mib, compactBufferTargetBytes(true, 0))
+        assertEquals(null, compactBufferTargetBytes(false, 256L * mib))
+        assertEquals(null, compactBufferTargetBytes(false, 0))
+    }
+
     private fun dash(
         videoSegmentBase: DashSegmentBase?,
         audioSegmentBase: DashSegmentBase?,

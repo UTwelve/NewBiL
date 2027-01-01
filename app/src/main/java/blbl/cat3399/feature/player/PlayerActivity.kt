@@ -880,6 +880,7 @@ class PlayerActivity : BaseActivity() {
                 PlayerEngineKind.ExoPlayer -> {
                     ExoPlayerEngine(
                         context = this,
+                        forVod = true,
                         audioOutputMode = audioOutputMode,
                         onAudioOutput = { AppToast.showLong(this, it) },
                         audioBalanceLevel = session.audioBalanceLevel,
@@ -3161,6 +3162,8 @@ class PlayerActivity : BaseActivity() {
         val pos = engine.currentPosition
         val playbackToken = autoResumeToken
         val reloadStartedAtMs = SystemClock.elapsedRealtime()
+        val manualQuality = reason.startsWith("quality_select_rejected_qn_") && engine is ExoPlayerEngine
+        val requestedQuality = effectiveTargetQn()
         AppLog.i(
             "QualitySwitch",
             "reload start reason=$reason keepPosition=$keepPosition resetConstraints=$resetConstraints autoPlay=$autoPlay " +
@@ -3185,6 +3188,7 @@ class PlayerActivity : BaseActivity() {
                         constraints = playbackConstraints,
                         legacyQuality = legacyQuality,
                     )
+                if (manualQuality && (playbackToken != autoResumeToken || engine !== player || requestedQuality != effectiveTargetQn())) return@launch
                 if (legacyQuality != null) {
                     if (playbackToken != autoResumeToken || engine !== player || legacyQuality.qn != effectiveTargetQn()) return@launch
                     if (playable !is Playable.Dash || !legacyQuality.accepts(playable.qn, playable.codecid)) {
@@ -3194,8 +3198,9 @@ class PlayerActivity : BaseActivity() {
                     }
                 }
                 val positionBeforeCommit = engine.currentPosition
-                val seekTarget = (if (legacyQuality != null) positionBeforeCommit else pos).takeIf { keepPosition }
-                val playAfterReload = if (legacyQuality != null) engine.playWhenReady else autoPlay
+                val preserveState = manualQuality || legacyQuality != null
+                val seekTarget = (if (preserveState) positionBeforeCommit else pos).takeIf { keepPosition }
+                val playAfterReload = if (preserveState) engine.playWhenReady else autoPlay
                 AppLog.i(
                     "QualitySwitch",
                     "reload fetched reason=$reason costMs=${SystemClock.elapsedRealtime() - reloadStartedAtMs} " +
@@ -3276,6 +3281,7 @@ class PlayerActivity : BaseActivity() {
                 throw cancelled
             } catch (t: Throwable) {
                 if (playbackToken != autoResumeToken || engine !== player) return@launch
+                if (manualQuality && requestedQuality != effectiveTargetQn()) return@launch
                 if (reason.startsWith("quality_select_rejected_qn_")) {
                     debug.lastQualityFailure = "${qnLabel(effectiveTargetQn())}：重新加载失败"
                 }

@@ -129,7 +129,25 @@ private fun PlayerActivity.buildDebugText(engine: BlblPlayerEngine, detailed: Bo
         if (value.isNotBlank()) text.append('　').append(value)
     }
     row(quality.heading(debugSize(width, height), rate, compact = !detailed), "", warning = quality.differs)
-    if (detailed) debug.lastQualityFailure?.let { row("最近切换失败", it, warning = true) }
+    if (detailed) {
+        debug.lastQualityFailure?.let { row("最近切换失败", it, warning = true) }
+        if (engine is ExoPlayerEngine) {
+            row("播放方式", engine.vodSourceLabel)
+            val params = engine.exoPlayer.trackSelectionParameters
+            val viewport = when {
+                params.isViewportSizeLimitedByPhysicalDisplaySize -> "跟随系统"
+                params.viewportWidth == Int.MAX_VALUE && params.viewportHeight == Int.MAX_VALUE -> "不按屏幕尺寸过滤"
+                else -> debugSize(params.viewportWidth, params.viewportHeight)
+            }
+            row("选轨视口", viewport)
+            if (engine.isSeamlessQualitySource && quality.target > 0) {
+                val support = engine.qualitySupport(quality.target)
+                val detail = if (quality.target in lastAvailableQns) support.report() else "片源未提供"
+                row("目标轨道", "${qnLabel(quality.target)} · $detail", warning = support.unsupported)
+            }
+            row("缓冲策略", engine.compactBufferBytes?.let { "低内存 · 目标 ${it / 1048576} MiB · 不保留回看缓冲" } ?: "标准")
+        }
+    }
     row("视频", "$kernel · 实际编码 $codec · 偏好编码 $preferred")
     if (!detailed) {
         format?.colorInfo?.let { row("色彩", colorLabel(it.colorSpace, it.colorTransfer, it.colorRange, it.lumaBitdepth)) }

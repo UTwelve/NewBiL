@@ -312,6 +312,7 @@ class LivePlayerActivity : BaseActivity() {
                 PlayerEngineKind.ExoPlayer ->
                     ExoPlayerEngine(
                         context = this,
+                        forVod = false,
                         audioOutputMode = audioOutputMode,
                         onAudioOutput = { AppToast.showLong(this, it) },
                         onTransferHost = { _, host ->

@@ -2,6 +2,7 @@
 
 package blbl.cat3399.feature.player.engine
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
@@ -77,6 +78,7 @@ internal data class LiveHlsDebugInfo(
 
 internal class ExoPlayerEngine(
     context: Context,
+    private val forVod: Boolean,
     private val okHttpClient: OkHttpClient = BiliClient.cdnOkHttp,
     private val onTransferHost: ((kind: DebugStreamKind, host: String) -> Unit)? = null,
     private val onBytesTransferred: ((kind: DebugStreamKind, bytesTransferred: Long) -> Unit)? = null,
@@ -92,19 +94,36 @@ internal class ExoPlayerEngine(
     internal val audioPolicy = AudioOutputPolicy(audioOutputMode, audioBalanceLevel != AudioBalanceLevel.Off)
     internal fun pollPcmPeak(): Float? = volumeBalanceProcessor.pollPeak()
     internal fun stopPcmPeak() = volumeBalanceProcessor.stopPeak()
+    internal val compactBufferBytes = if (forVod) {
+        val manager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        compactBufferTargetBytes(manager?.isLowRamDevice == true, Runtime.getRuntime().maxMemory())
+    } else null
+    internal var vodSourceLabel = "等待播放源"
+        private set
     private val loadControl: DefaultLoadControl =
-        DefaultLoadControl.Builder()
-            // Keep roughly one forward buffer window behind the playhead so in-buffer seek
-            // does not immediately discard media that was already fetched.
-            .setBackBuffer(DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, true)
-            .build()
+        DefaultLoadControl.Builder().apply {
+            val target = compactBufferBytes
+            if (target == null) {
+                setBackBuffer(DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, true)
+            } else {
+                // Avoid spending a small forward-buffer budget on retained keyframes.
+                setBackBuffer(0, false)
+                setTargetBufferBytes(target)
+                setPrioritizeTimeOverSizeThresholds(false)
+            }
+        }.build()
     private val liveHlsPlaylistParserFactory: HlsPlaylistParserFactory =
         ExtXStartStrippingHlsPlaylistParserFactory(onPlaylistParsed = onLiveHlsDebugInfo)
     private val seamlessQualityController = SeamlessQualitySelectionController()
-    private val trackSelector = DefaultTrackSelector(context, SeamlessQualityTrackSelectionFactory(seamlessQualityController))
+    private val trackSelector = DefaultTrackSelector(context, SeamlessQualityTrackSelectionFactory(seamlessQualityController)).apply {
+        // UI dimensions can be smaller than a TV's video plane. Keep decoder checks intact.
+        if (forVod) setParameters(buildUponParameters().clearViewportSizeConstraints())
+    }
 
     val exoPlayer: ExoPlayer =
-        ExoPlayer.Builder(context, BlblRenderersFactory(context.applicationContext, volumeBalanceProcessor, audioPolicy))
+        ExoPlayer.Builder(context, BlblRenderersFactory(appContext, volumeBalanceProcessor, audioPolicy).apply {
+            if (forVod) setEnableDecoderFallback(true)
+        })
             .setLoadControl(loadControl)
             .setTrackSelector(trackSelector)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
@@ -403,7 +422,7 @@ internal class ExoPlayerEngine(
         qualitySwitchFormatChangedAtMs = 0L
         when (source) {
             is PlaybackSource.Vod -> {
-                val dash = source.playable as? Playable.Dash
+                val dash = source.seamlessDashOrNull()
                 AppLog.i(
                     "QualitySwitch",
                     "source eligibility enabled=${source.seamlessQualitySwitchEnabled} dash=${dash != null} " +
@@ -413,7 +432,7 @@ internal class ExoPlayerEngine(
                         "audioSegmentBase=${dash?.audioTrackInfo?.segmentBase != null}",
                 )
                 val seamlessApplied =
-                    if (source.seamlessQualitySwitchEnabled && dash != null) {
+                    if (dash != null) {
                         runCatching {
                             setSeamlessVodDash(
                                 dash = dash,
@@ -427,8 +446,15 @@ internal class ExoPlayerEngine(
                     } else {
                         false
                     }
+                vodSourceLabel = when {
+                    seamlessApplied -> "无缝切换 · 多轨 DASH"
+                    dash != null -> "普通单轨 · 无缝源未就绪"
+                    source.playable is Playable.Dash -> "普通单轨 · 音视频合并"
+                    source.playable is Playable.VideoOnly -> "单视频轨道"
+                    else -> "普通播放 · 单文件"
+                }
                 if (!seamlessApplied) {
-                    AppLog.w("QualitySwitch", "using legacy source seamlessRequested=${source.seamlessQualitySwitchEnabled} dash=${dash != null}")
+                    AppLog.i("QualitySwitch", "using $vodSourceLabel seamlessRequested=${source.seamlessQualitySwitchEnabled}")
                     setVodPlayable(
                         playable = source.playable,
                         subtitle = source.subtitle,

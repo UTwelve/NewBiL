@@ -6,7 +6,6 @@ import android.content.Intent
 import android.util.TypedValue
 import android.view.View
 import androidx.lifecycle.lifecycleScope
-import androidx.media3.common.C
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
 import androidx.recyclerview.widget.RecyclerView
@@ -22,7 +21,6 @@ import blbl.cat3399.feature.player.danmaku.DanmakuFontWeight
 import blbl.cat3399.feature.player.danmaku.DanmakuLaneDensity
 import blbl.cat3399.feature.player.danmaku.DanmakuSessionSettings
 import blbl.cat3399.feature.player.engine.BlblPlayerEngine
-import blbl.cat3399.feature.player.engine.DashMpdGenerator
 import blbl.cat3399.feature.player.engine.ExoPlayerEngine
 import blbl.cat3399.feature.player.engine.IjkPlayerPlugin
 import blbl.cat3399.feature.player.engine.PlayerEngineKind
@@ -185,35 +183,16 @@ internal fun PlayerActivity.resolvedSubtitleLangCode(): String {
         .ifBlank { "auto" }
 }
 
-internal class LegacyQualityFallback(val qn: Int, private val codecSupport: Map<Int, Boolean>) {
-    // A missing representation (e.g. no SegmentBase) says nothing about decoder support.
-    val unsupported: Boolean get() = codecSupport.isNotEmpty() && true !in codecSupport.values
-
-    fun accepts(quality: Int, codecid: Int): Boolean =
-        quality == qn && (codecSupport.isEmpty() || codecSupport[codecid] == true)
-}
-
-private fun ExoPlayerEngine.legacyQualityFallback(qn: Int): LegacyQualityFallback {
-    val support = mutableMapOf<Int, Boolean>()
-    for (group in exoPlayer.currentTracks.groups) {
-        if (group.type != C.TRACK_TYPE_VIDEO) continue
-        for (index in 0 until group.length) {
-            val (quality, codec) = DashMpdGenerator.parseVideoRepresentationId(group.getTrackFormat(index).id) ?: continue
-            if (quality == qn) support[codec] = support[codec] == true || group.isTrackSupported(index)
-        }
-    }
-    return LegacyQualityFallback(qn, support)
-}
-
 internal fun PlayerActivity.applyResolutionSetting(qn: Int) {
     val engine = player
-    val fallback = (engine as? ExoPlayerEngine)?.takeIf { it.isSeamlessQualitySource }?.legacyQualityFallback(qn)
-    if (fallback != null && (fallback.unsupported || qn !in lastAvailableQns)) {
+    val fallback = (engine as? ExoPlayerEngine)?.takeIf { it.isSeamlessQualitySource }?.qualitySupport(qn)
+    val rejection = fallback?.rejection(qn in lastAvailableQns)
+    if (fallback != null && rejection != null) {
         pendingResolutionSuccessHintQn = null
-        AppLog.w("QualitySwitch", "skip qn=$qn unsupported=${fallback.unsupported} sourceQns=$lastAvailableQns")
-        val message = if (fallback.unsupported) "当前内核不支持该画质，请尝试其他编码或内核" else "当前片源未提供该画质"
-        debug.lastQualityFailure = "${qnLabel(qn)}：$message"
-        AppToast.show(this, message)
+        val report = fallback.report()
+        AppLog.w("QualitySwitch", "skip qn=$qn tracks=$report sourceQns=$lastAvailableQns")
+        debug.lastQualityFailure = "${qnLabel(qn)}：$rejection · $report"
+        AppToast.show(this, rejection)
         return
     }
     session =
@@ -235,7 +214,9 @@ internal fun PlayerActivity.applyResolutionSetting(qn: Int) {
             "prefEnabled=${session.seamlessQualitySwitchEnabled} runtimeDisabled=$seamlessQualitySwitchDisabledForPlayback " +
             "pos=${engine?.currentPosition ?: -1L} buffered=${engine?.bufferedPosition ?: -1L}",
     )
-    val accepted = engine?.selectVideoQuality(qn) == true
+    // A matching representation in the MPD isn't necessarily in Media3's active set.
+    // Reuse the existing single-track reload rather than claiming an in-place switch.
+    val accepted = fallback?.inActiveSelection == true && engine?.selectVideoQuality(qn) == true
     AppLog.i("QualitySwitch", "selection result qn=$qn accepted=$accepted seamlessSource=${engine?.isSeamlessQualitySource == true}")
     if (accepted) {
         refreshSettingsPanel()
@@ -244,6 +225,7 @@ internal fun PlayerActivity.applyResolutionSetting(qn: Int) {
     pendingResolutionSuccessHintQn = null
     if (fallback != null) {
         AppLog.w("QualitySwitch", "seamless selection rejected qn=$qn; retry with legacy source")
+        debug.lastQualityFailure = "${qnLabel(qn)} 无缝切换未接受 · ${fallback.report()}"
         showSeekHint("无法无缝切换，正在重新加载…", hold = false)
     }
     reloadStream(
