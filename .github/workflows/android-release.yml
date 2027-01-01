@@ -4,14 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "版本号，例如 0.1.35"
+        description: "三段数字版本号（例如 0.1.38），每次公开交付使用新版本号"
         required: true
-        default: "0.1.35"
       mode:
-        description: "verify 只验证；artifact 保存构建产物；publish 正式发布"
+        description: "prerelease 测试版；publish 正式版；verify 只验证；artifact 仅内部构建"
         type: choice
-        options: [verify, artifact, publish]
-        default: verify
+        options: [prerelease, publish, verify, artifact]
+        default: prerelease
         required: true
       changelog:
         description: "Release notes/changelog (optional; supports multiline)"
@@ -28,11 +27,20 @@ jobs:
       - name: Validate NewBiL version
         env:
           INPUT_VERSION: ${{ inputs.version_name }}
+          RELEASE_MODE: ${{ inputs.mode }}
         run: |
+          set -euo pipefail
           version="${INPUT_VERSION#v}"
-          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*$ || "$version" == 0.1.29 ]]; then
-            echo 'Use a numeric NewBiL version. v0.1.29 is reserved for the archive.' >&2
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$ || "$version" == 0.1.29 ]]; then
+            echo 'Use a three-part numeric version. v0.1.29 is reserved for the archive.' >&2
             exit 1
+          fi
+          if [[ "$RELEASE_MODE" == prerelease || "$RELEASE_MODE" == publish ]]; then
+            refs=$(git ls-remote --tags "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "refs/tags/v$version")
+            if [[ -n "$refs" ]]; then
+              echo 'Tag already exists; choose a new version.' >&2
+              exit 1
+            fi
           fi
           echo "VERSION_NAME=$version" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
@@ -93,7 +101,7 @@ jobs:
           cp "${MAPPING_SOURCE}" "${DOWNLOAD_MAPPING}"
           echo "DOWNLOAD_MAPPING=${DOWNLOAD_MAPPING}" >> "${GITHUB_ENV}"
       - name: Upload release mapping artifact
-        if: inputs.mode == 'artifact' || inputs.mode == 'publish'
+        if: inputs.mode == 'artifact' || inputs.mode == 'prerelease' || inputs.mode == 'publish'
         uses: actions/upload-artifact@v6
         with:
           name: NewBiL-v${{ env.VERSION_NAME }}-mapping
@@ -146,17 +154,18 @@ jobs:
           cp "app/build/outputs/apk/release/app-release.apk" "${DOWNLOAD_APK}"
           echo "DOWNLOAD_APK=${DOWNLOAD_APK}" >> "${GITHUB_ENV}"
       - name: Upload release APK
-        if: inputs.mode == 'artifact' || inputs.mode == 'publish'
+        if: inputs.mode == 'artifact' || inputs.mode == 'prerelease' || inputs.mode == 'publish'
         uses: actions/upload-artifact@v6
         with:
           name: NewBiL-v${{ env.VERSION_NAME }}
           path: ${{ env.DOWNLOAD_APK }}
           if-no-files-found: error
       - name: Publish release APK to GitHub Release
-        if: inputs.mode == 'publish'
+        if: inputs.mode == 'prerelease' || inputs.mode == 'publish'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: v${{ env.VERSION_NAME }}
+          IS_PRERELEASE: ${{ inputs.mode == 'prerelease' }}
           CHANGELOG: ${{ inputs.changelog }}
         run: |
           set -euo pipefail
@@ -166,13 +175,18 @@ jobs:
           fi
           sha="$(sha256sum "$DOWNLOAD_APK" | cut -d' ' -f1)"
           jq -n --arg version "$VERSION_NAME" --argjson code "$GITHUB_RUN_NUMBER" \
-            --arg sha "$sha" --arg notes "$CHANGELOG" \
-            '{version:$version, versionCode:$code, sha256:$sha, changelog:$notes}' > NewBiL-update.json
+            --arg sha "$sha" --arg notes "$CHANGELOG" --argjson preview "$IS_PRERELEASE" \
+            '{version:$version, versionCode:$code, sha256:$sha, changelog:$notes, prerelease:$preview}' > NewBiL-update.json
           if [ -n "$CHANGELOG" ]; then
             printf '%s\n' "$CHANGELOG" > "$RUNNER_TEMP/release-notes.md"
             notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
           else
             notes=(--generate-notes)
           fi
+          if [[ "$IS_PRERELEASE" == true ]]; then
+            flags=(--prerelease --latest=false --title "NewBiL $RELEASE_TAG · 测试版")
+          else
+            flags=(--latest --title "NewBiL $RELEASE_TAG")
+          fi
           gh release create "$RELEASE_TAG" "$DOWNLOAD_APK" NewBiL-update.json \
-            --title "NewBiL $RELEASE_TAG" --target "$GITHUB_SHA" --latest "${notes[@]}"
+            --target "$GITHUB_SHA" "${flags[@]}" "${notes[@]}"

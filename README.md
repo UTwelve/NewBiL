@@ -106,9 +106,10 @@ NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](ht
 
 ## GitHub Actions
 
-在 [Android Release](https://github.com/UTwelve/NewBiL/actions/workflows/android-release.yml) 手动输入 `version_name`，选择模式：
+在 [Android Release](https://github.com/UTwelve/NewBiL/actions/workflows/android-release.yml) 选择源码分支，输入三段式数字版本号 `version_name`（例如 `0.1.38`）。测试版也使用递增的三段数字，不使用第四段或 `-beta` 后缀。公开版本不重复使用标签。
 
-- `verify`（默认）：运行测试并构建签名 APK，校验版本、应用名称、包名和四种架构的播放器库，不上传 APK 或发布版本。
+- `prerelease`（默认）：通过测试与签名验证后，将 APK 和更新清单发布到 GitHub Releases 并标为 Pre-release。不替换 Latest 或正式版 R2 文件。应用内需选择「正式版和测试版」才能发现测试版。
+- `verify`：运行测试并构建签名 APK，校验版本、应用名称、包名和四种架构的播放器库，不上传 APK 或发布版本。
 - `artifact`：验证后保存 APK 和混淆映射到 Actions 构建产物，不创建 Release。公开仓库的构建产物并非私密文件。
 - `publish`：验证后发布签名 APK 和 `NewBiL-update.json` 更新清单，不覆盖已存在的正式版。使用同一签名库，内部版本号取该工作流的运行序号。发布前请核对版本号、更新记录及分发授权。
 
