@@ -16,15 +16,24 @@
   </p>
 </div>
 
-## 快速开始
+## 特色功能
 
-1. **安装**：打开[最新正式版](https://github.com/UTwelve/NewBiL/releases/latest)，展开 **Assets**，下载 `NewBiL-v版本号.apk`。同一个安装包支持 `arm64-v8a`、`armeabi-v7a`、`x86` 和 `x86_64`，无需另装播放器插件。
-2. **登录**：选择顶栏头像，用手机扫码。已有账号可直接选择头像切换；选择「＋」添加账号，也可以游客身份浏览。
-3. **更新**：进入 **设置 → 关于应用 → 检查更新**。默认仅接收正式版；想尝试新功能，可将「更新渠道」改为「正式版和测试版」。
+### 多人共用一台电视
 
-> **升级前请注意**：测试版标记为 **Pre-release**。切回「仅正式版」不会降级，需等待版本号更高的正式版。应用内更新会检查包名、版本、渠道、签名及可用的 SHA-256，并由系统确认安装。
+- **多账号快速切换**：在横向头像栏中切换已保存的账号，无需反复扫码。勾选标记显示当前账号，外圈标示遥控器焦点。
+- **游客模式**：临时以未登录身份浏览，保留已保存的账号。重启后仍处于游客模式，随时可以切回。游客模式不提供账号锁定。
+- **稍后再看接力**：手机上将视频加入「稍后再看」，同一账号的大屏端即可收到播放提示。退出接力播放后，视频会从列表中移除。此功能默认关闭。
 
-**版本区别** · [v0.1.37 正式版](https://github.com/UTwelve/NewBiL/releases/tag/v0.1.37) 使用旧图标，保留独立 Bangumi 日历。[v0.1.38 测试版](https://github.com/UTwelve/NewBiL/releases/tag/v0.1.38) 启用粉色小猪图标，新增更新包保存位置，改进点播选轨和低内存设备缓冲，并移除独立日历。两个版本均支持站内「番剧」和「我的 → 追番」。
+### 片段跳过与高能进度条
+
+- **新版空降助手**：根据社区标记，分别设置赞助推广、互动提醒、片头片尾等片段的处理方式。例如，自动跳过推广，只在进度条上标出互动提醒。
+- **番剧片头与片尾独立控制**：使用片源自带的时间标记，可以跳过片头、保留片尾，不依赖社区空降助手。
+- **弹幕高能曲线**：通过进度条上的弹幕密度找到讨论最集中的片段。收起播放控制栏后，底部常驻进度条也能显示曲线。
+
+### 直播人气榜与画面预览
+
+- **跨分区人气榜**：汇集各分区直播间，按平台人气排序，显示连续名次并过滤重复房间。人气值并非实时在线人数。
+- **封面图与关键帧切换**：在直播首页和分区页，可选择查看主播封面或最近的直播画面，不进房间也能了解正在播什么。关键帧由平台定期更新，缺图时自动显示封面。
 
 ## 界面预览
 
@@ -45,29 +54,16 @@
 
 </details>
 
-以上截图来自 [MyFaith/blbl](https://github.com/MyFaith/blbl/tree/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8/example-pic)，展示两者共用的界面设计，并非 NewBiL 当前版本实拍。点击图片可查看原图。
+截图待更新
 
-## 功能概览
+## 安装与更新
 
-| 场景 | 功能 |
-| --- | --- |
-| 大屏浏览 | 方向键导航、高对比度焦点、长标题滚动。可自定义首页标签与常用内容。 |
-| 视频播放 | 按片源选择画质、音质和偏好编码，支持倍速、字幕、弹幕及合集或分 P 连播。 |
-| 章节与跳过 | 按章节跳转，查看弹幕高能曲线。片头、片尾独立开关，也可启用社区空降标记。 |
-| 直播 | 跨分区人气榜、房间去重、封面图与关键帧切换。人气值不等于实时在线人数。 |
-| 番剧与影视 | 在「推荐 → 番剧」浏览或按片名搜索，登录后在「我的」查看追番和追剧。 |
-| 稍后再看 | 可选接力播放：同一账号在手机添加视频后，大屏提示是否播放。退出接力播放后移除该条目。 |
+- **安装**：在[最新正式版](https://github.com/UTwelve/NewBiL/releases/latest)的 **Assets** 中下载 `NewBiL-v版本号.apk`。同一个安装包支持 `arm64-v8a`、`armeabi-v7a`、`x86` 和 `x86_64`，无需另装播放器插件。
+- **更新**：在「设置 → 关于应用」检查更新。默认仅接收正式版，也可将「更新渠道」改为「正式版和测试版」。各版改动见[发布记录](https://github.com/UTwelve/NewBiL/releases)。
+
+> **升级前请注意**：切回「仅正式版」不会自动降级，需等待版本号更高的正式版。应用内更新会检查包名、版本、渠道、签名及可用的 SHA-256，并由系统确认安装。
 
 ## 使用与排查
-
-<details>
-<summary><strong>如何切换账号、使用遥控器和查看直播画面？</strong></summary>
-
-- **账号**：左右移动选择头像，勾选标记表示当前账号，外圈表示遥控器焦点。游客模式保留已保存的账号，重启后仍保持未登录。它不是设备锁，其他使用者也能切回账号。
-- **直播**：从直播页或直播分区的最后一个标签按右键，即可切换封面图与关键帧。关键帧是定期更新的截图，缺图或未开播时显示封面。
-- **稍后再看接力**：默认关闭，依赖同一账号的列表变化，不是系统投屏。
-
-</details>
 
 <details>
 <summary><strong>画质没切换、杜比音轨无声，怎么判断？</strong></summary>
@@ -84,7 +80,7 @@
 
 - **播放线路**：「设置 → 通用设置 → 网络诊断」可检查服务连接。「其他设置」提供 CDN 测速、固定推荐线路和自动择优。测速结果在本次运行内有效 30 分钟，ExoPlayer 点播持续低速时可尝试备用线路。
 - **更新镜像**：「设置 → 关于应用 → GitHub 更新镜像」默认仅直连，可选预设、自定义 HTTPS 镜像、自动择优或手动测速。第三方镜像可能滞后，也可看到访问 IP 和请求的版本。官方摘要、文件长度已知且服务器支持正确的 Range 响应时，可断点续传。
-- **保存位置**：从 v0.1.38 测试版起，可在「关于应用」将「更新包保存位置」从应用缓存改为系统下载目录 `Download` 或文档目录 `Documents`。Android 6–9 写入公共目录需要存储权限。公共副本不会覆盖同名文件，取消安装后也会保留，需手动删除。
+- **保存位置**：若「关于应用」中有「更新包保存位置」，可从应用缓存改为系统下载目录 `Download` 或文档目录 `Documents`。Android 6–9 写入公共目录需要存储权限。公共副本不会覆盖同名文件，取消安装后也会保留，需手动删除。
 - **安装**：首次更新可能需要允许 NewBiL 安装应用。若应用内更新不可用，请从本仓库 [Releases](https://github.com/UTwelve/NewBiL/releases) 下载签名 APK。
 
 </details>
@@ -146,6 +142,7 @@ NewBiL 的应用 ID 为 `com.utwelve.newbil`，可与[历史留存版 v0.1.29](h
 
 NewBiL 源自 [cat3399/blbl](https://github.com/cat3399/blbl)，自 v0.1.31 起以 [MyFaith/blbl · next](https://github.com/MyFaith/blbl/tree/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8) 为界面和播放体验的开发基线，由 [UTwelve](https://github.com/UTwelve) 独立维护，与官方平台无隶属关系。感谢原作者、上游贡献者和参与测试的用户。
 
+- **界面截图**：[MyFaith/blbl 界面预览](https://github.com/MyFaith/blbl/tree/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8/example-pic)。
 - **接口与交互参考**：[bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)、[BBLL](https://github.com/xiaye13579/BBLL)、[PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus)。
 - **播放器与编解码**：[AndroidX Media3](https://github.com/androidx/media)、[IjkPlayer](https://github.com/bilibili/ijkplayer)、[debugly 移植版](https://github.com/debugly/ijkplayer)、[cat3399 构建版本](https://github.com/cat3399/ijkplayer/tree/9027839eab07e613ec58e16a25b362840276d187)、[FFmpeg](https://ffmpeg.org/)。
 - **社区标记与番表**：[BilibiliSponsorBlock 社区](https://github.com/BilibiliSponsorBlock/server)、[hanydd](https://github.com/hanydd/BilibiliSponsorBlock)、[Bangumi 番组计划](https://bgm.tv/calendar)（旧版日历和海报）。
