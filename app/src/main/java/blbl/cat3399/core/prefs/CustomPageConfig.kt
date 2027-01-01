@@ -26,6 +26,9 @@ data class CustomPageTabConfig(
     }
 }
 
+// Older installations and imported configurations may still reference the retired calendar.
+internal const val RETIRED_CALENDAR_TAB = "bgm_calendar"
+
 object CustomPageConfigStore {
     private const val JSON_VERSION = 1
     private const val KEY_VERSION = "v"
@@ -76,7 +79,7 @@ object CustomPageConfigStore {
         val normalizedTabs = ArrayList<CustomPageTabConfig>(config.tabs.size)
         config.tabs.forEach { tab ->
             val sourceType = tab.sourceType.trim().lowercase()
-            if (sourceType.isBlank()) return@forEach
+            if (sourceType.isBlank() || sourceType == RETIRED_CALENDAR_TAB) return@forEach
             val sourceKey = tab.sourceKey?.trim()?.takeIf { it.isNotBlank() }
             val normalizedTab = CustomPageTabConfig(sourceType = sourceType, sourceKey = sourceKey)
             if (seen.add(normalizedTab.stableKey())) {

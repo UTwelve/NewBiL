@@ -125,16 +125,6 @@ class SearchFragment : Fragment(), BackPressHandler, RefreshKeyHandler {
         interactor?.onKeywordClicked(keyword)
     }
 
-    internal fun searchBangumi(title: String) {
-        val r = renderer ?: return
-        // Select while hidden so the tab listener doesn't fetch the previous query.
-        r.showInput()
-        binding.tabLayout.getTabAt(SearchTab.Bangumi.index)?.select()
-        r.showResults()
-        r.switchTab(SearchTab.Bangumi.index)
-        onSearchKeywordClicked(title)
-    }
-
     internal fun removeSearchHistoryAndRestoreFocus(keyword: String, position: Int) {
         interactor?.removeHistory(keyword, position)
     }

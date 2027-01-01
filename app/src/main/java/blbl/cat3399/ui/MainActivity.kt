@@ -42,7 +42,6 @@ import blbl.cat3399.databinding.ActivityMainBinding
 import blbl.cat3399.databinding.DialogUserInfoBinding
 import blbl.cat3399.feature.following.FollowingListActivity
 import blbl.cat3399.feature.login.QrLoginActivity
-import blbl.cat3399.feature.search.SearchFragment
 import blbl.cat3399.feature.settings.SettingsActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -767,16 +766,7 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
         }
     }
 
-    internal fun searchBangumi(title: String) {
-        if (supportFragmentManager.isStateSaved || title.isBlank()) return
-        val id = SidebarNavAdapter.ID_SEARCH
-        if (switchRoot(id, clearBackStack = true) { (it as? SearchFragment)?.searchBangumi(title) }) {
-            navAdapter.select(id, trigger = false)
-            syncTopSearchSelectedState(selected = true)
-        }
-    }
-
-    private fun switchRoot(navId: Int, clearBackStack: Boolean, onShown: ((Fragment) -> Unit)? = null): Boolean {
+    private fun switchRoot(navId: Int, clearBackStack: Boolean): Boolean {
         if (!isValidRootNavId(navId)) return false
 
         AppLog.d("MainActivity", "switchRoot navId=$navId clearBackStack=$clearBackStack t=${SystemClock.uptimeMillis()}")
@@ -813,7 +803,6 @@ class MainActivity : BaseActivity(), SidebarFocusHost {
         }
         tx.setMaxLifecycle(target, Lifecycle.State.RESUMED)
         tx.setPrimaryNavigationFragment(target)
-        if (onShown != null) tx.runOnCommit { onShown(target) }
         tx.commitAllowingStateLoss()
 
         currentRootNavId = navId

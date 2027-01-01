@@ -100,7 +100,7 @@ class AppPrefs internal constructor(
         }
 
     var mainHomeVisibleTabs: List<String>
-        get() = loadStringList(KEY_MAIN_HOME_VISIBLE_TABS)
+        get() = loadStringList(KEY_MAIN_HOME_VISIBLE_TABS).filterNot { it == RETIRED_CALENDAR_TAB }
         set(value) = saveStringList(KEY_MAIN_HOME_VISIBLE_TABS, normalizeStringList(value))
 
     var mainCategoryVisibleTabs: List<String>

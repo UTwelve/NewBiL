@@ -24,8 +24,6 @@ internal object NetworkDiagnostics {
         PLATFORM("平台", "https://api.bilibili.com/x/web-interface/popular?pn=1&ps=1"),
         LIVE("直播", "https://api.live.bilibili.com/room/v1/Area/getList"),
         SKIP("空降助手", "${AppPrefs.DEFAULT_PLAYER_AUTO_SKIP_SERVER_BASE_URL}/api/skipSegments?videoID=BV17x411w7KC"),
-        CALENDAR("Bangumi 主站", "https://api.bgm.tv/calendar"),
-        BACKUP("Bangumi 备用", "https://raw.githubusercontent.com/UTwelve/NewBiL/bgm-data/calendar.json"),
         UPDATES("GitHub 更新", "https://api.github.com/repos/UTwelve/NewBiL/releases?per_page=1"),
     }
 

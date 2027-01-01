@@ -238,7 +238,7 @@ class SettingsRenderer(
                     SettingEntry(SettingId.ApiSource, "接口类别", SettingsText.apiSourceText(prefs.apiSource), null),
                     SettingEntry(SettingId.UserAgent, "User-Agent", prefs.userAgent.take(60), null),
                     SettingEntry(SettingId.Ipv4OnlyEnabled, "仅使用 IPv4", if (prefs.ipv4OnlyEnabled) "开" else "关", null),
-                    SettingEntry(SettingId.NetworkDiagnostics, "网络诊断", "开始检查", "仅访问平台、直播、空降助手、Bangumi 和 GitHub 的公开接口，不携带登录信息，可取消"),
+                    SettingEntry(SettingId.NetworkDiagnostics, "网络诊断", "开始检查", "仅访问平台、直播、空降助手和 GitHub 的公开接口，不携带登录信息，可取消"),
                     SettingEntry(SettingId.GaiaVgate, "风控验证", gaiaVgateStatusText(), "播放被拦截后可在此手动完成人机验证"),
                     SettingEntry(SettingId.ClearCache, "清理缓存", cacheSizeText(), null),
                     SettingEntry(SettingId.ConfigTransfer, "导入/导出配置", "打开", null),
