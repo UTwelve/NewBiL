@@ -28,24 +28,24 @@
 
 ## 界面预览
 
+NewBiL v0.1.38 · 1920 × 1080
+
 | 推荐 | 播放 |
 | :---: | :---: |
-| [![推荐页](./example-pic/推荐页.png)](./example-pic/推荐页.png) | [![播放页](./example-pic/视频播放页.png)](./example-pic/视频播放页.png) |
+| [![首页推荐](./example-pic/home.webp)](./example-pic/home.webp) | [![全屏播放与高能进度条](./example-pic/player.webp)](./example-pic/player.webp) |
 
 <details>
 <summary>更多截图</summary>
 
-| 分类 | 动态 |
+| 分类 | 番剧 |
 | :---: | :---: |
-| [![分类页](./example-pic/分类页.png)](./example-pic/分类页.png) | [![动态页](./example-pic/动态页.png)](./example-pic/动态页.png) |
-| **直播** | **搜索** |
-| [![直播页](./example-pic/直播页.png)](./example-pic/直播页.png) | [![搜索页](./example-pic/搜索页.png)](./example-pic/搜索页.png) |
-| **我的** | **追番** |
-| [![我的页](./example-pic/我的页.png)](./example-pic/我的页.png) | [![追番页](./example-pic/追番.png)](./example-pic/追番.png) |
+| [![科技分区](./example-pic/categories.webp)](./example-pic/categories.webp) | [![番剧列表](./example-pic/anime.webp)](./example-pic/anime.webp) |
+| **直播人气榜** | **搜索** |
+| [![直播排名与关键帧预览](./example-pic/live-ranking.webp)](./example-pic/live-ranking.webp) | [![搜索键盘与联想词](./example-pic/search.webp)](./example-pic/search.webp) |
+| **空降助手** | **关于应用** |
+| [![空降助手的片段跳过方式](./example-pic/skip-options.webp)](./example-pic/skip-options.webp) | [![应用版本与更新渠道](./example-pic/about.webp)](./example-pic/about.webp) |
 
 </details>
-
-截图待更新
 
 ## 文档
 
@@ -53,7 +53,7 @@
 
 ## 来源与致谢
 
-NewBiL 源自 [cat3399/blbl](https://github.com/cat3399/blbl)，基于 [MyFaith/blbl · next](https://github.com/MyFaith/blbl/tree/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8) 独立维护，与官方平台无隶属关系。[截图来源](https://github.com/MyFaith/blbl/tree/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8/example-pic)
+NewBiL 源自 [cat3399/blbl](https://github.com/cat3399/blbl)，基于 [MyFaith/blbl · next](https://github.com/MyFaith/blbl/tree/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8) 独立维护，与官方平台无隶属关系。
 
 <details>
 <summary>相关项目与贡献者</summary>
