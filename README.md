@@ -1,138 +1,161 @@
-# NewBiL
+<div align="center">
+  <img src="./.github/assets/newbil.svg" width="116" height="116" alt="NewBiL 粉色眨眼小猪电视" />
+  <h1>NewBiL</h1>
+  <p><strong>适用于电视、平板和车机的第三方 Android 视频客户端</strong></p>
+  <p>用遥控器或触摸屏浏览视频、追番、看直播，支持 ExoPlayer 与 IjkPlayer。</p>
+  <p>
+    <a href="https://github.com/UTwelve/NewBiL/releases/latest"><img src="https://img.shields.io/github/v/release/UTwelve/NewBiL?label=stable&amp;color=d65382" alt="最新正式版" /></a>
+    <img src="https://img.shields.io/badge/Android-5.0%2B-26734d?logo=android&amp;logoColor=white" alt="Android 5.0 及以上" />
+    <a href="https://github.com/UTwelve/NewBiL/actions/workflows/android-release.yml"><img src="https://github.com/UTwelve/NewBiL/actions/workflows/android-release.yml/badge.svg" alt="Android Release 构建状态" /></a>
+  </p>
+  <p>
+    <strong><a href="https://github.com/UTwelve/NewBiL/releases/latest">下载正式版</a></strong> &nbsp;·&nbsp;
+    <a href="https://github.com/UTwelve/NewBiL/releases">全部版本与测试版</a> &nbsp;·&nbsp;
+    <a href="./CHANGELOG.md">更新记录</a> &nbsp;·&nbsp;
+    <a href="https://github.com/UTwelve/NewBiL/issues">问题反馈</a>
+  </p>
+</div>
 
-[最新正式版](https://github.com/UTwelve/NewBiL/releases/latest) · [更新记录](./CHANGELOG.md) · [问题反馈](https://github.com/UTwelve/NewBiL/issues)
+## 快速开始
 
-NewBiL 是面向电视、平板和车机的第三方 Android 视频客户端，支持触摸与遥控，兼容 Android 5.0 及以上版本。项目起源于 [cat3399/blbl](https://github.com/cat3399/blbl)，自 0.1.31 起以 [MyFaith/blbl 的 next 分支](https://github.com/MyFaith/blbl/tree/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8) 为界面和播放体验的开发基线，由 UTwelve 独立维护，不代表上游作者或平台。
+1. **安装**：打开[最新正式版](https://github.com/UTwelve/NewBiL/releases/latest)，展开 **Assets**，下载 `NewBiL-v版本号.apk`。同一个安装包支持 `arm64-v8a`、`armeabi-v7a`、`x86` 和 `x86_64`，无需另装播放器插件。
+2. **登录**：选择顶栏头像，用手机扫码。已有账号可直接选择头像切换；选择「＋」添加账号，也可以游客身份浏览。
+3. **更新**：进入 **设置 → 关于应用 → 检查更新**。默认仅接收正式版；想尝试新功能，可将「更新渠道」改为「正式版和测试版」。
 
-## 在大屏上使用
+> **升级前请注意**：测试版标记为 **Pre-release**。切回「仅正式版」不会降级，需等待版本号更高的正式版。应用内更新会检查包名、版本、渠道、签名及可用的 SHA-256，并由系统确认安装。
 
-- **浏览**：深炭灰顶栏、分段标签和高对比焦点卡片，支持触摸与方向键；长标题在聚焦时滚动显示。
-- **播放**：按章节跳转、查看弹幕高能曲线，或选择合集 / 分 P 优先连播。章节和热度取决于视频提供的数据。
-- **稍后再看接力**：可在设置中开启（默认关）。同账号在手机加入新视频后，大屏会显示接力提示；确认接力后，退出播放会从稍后再看移除该条目。这不是系统投屏。
-- **NewBiL 的保留项**：独立签名及升级通道、原有图标、四架构内置播放器、本地日志导出，以及可自行选择的空降助手服务。
-
-NewBiL 使用独立包名 `com.utwelve.newbil`，可以和[留存版 v0.1.29](https://github.com/UTwelve/NewBiL/releases/tag/v0.1.29) 同时安装。两者不共享登录状态和本地设置。
-
-## 安装与反馈
-
-- [发布页面](https://github.com/UTwelve/NewBiL/releases)的正式安装包名为 `NewBiL-v版本号.apk`。`v0.1.29` 仅供历史留存，不是 NewBiL 独立版。请以发布页面实际附件为准。
-- 在「设置 → 关于应用 → 更新渠道」选择「仅正式版」（默认）或「正式版和测试版」。手动和自动检查共用此选择。测试版可能不稳定，切回仅正式版不会降级，需等待更高版本的正式版。检查更新不会下载留存版。
-- 请通过 [GitHub Issues](https://github.com/UTwelve/NewBiL/issues) 反馈问题，并提供版本、设备型号、系统版本、复现步骤和预期结果。**Issues 对所有人公开，请勿提交登录信息、二维码、备份文件或完整日志。** 诊断日志需手动导出，分享前请检查并移除个人信息。
+**版本区别** · [v0.1.37 正式版](https://github.com/UTwelve/NewBiL/releases/tag/v0.1.37) 使用旧图标，保留独立 Bangumi 日历。[v0.1.38 测试版](https://github.com/UTwelve/NewBiL/releases/tag/v0.1.38) 启用粉色小猪图标，新增更新包保存位置，改进点播选轨和低内存设备缓冲，并移除独立日历。两个版本均支持站内「番剧」和「我的 → 追番」。
 
 ## 界面预览
 
-以下八张图片引自 [MyFaith/blbl v0.3.2 对应的界面预览](https://github.com/MyFaith/blbl/tree/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8/example-pic)，用于说明共同的界面设计，并非 NewBiL 真机截图。账号、设置、更新及后续新增功能以 NewBiL 实际版本为准。
+| 推荐与浏览 | 全屏播放 |
+| :---: | :---: |
+| [![推荐页：顶部导航与视频卡片](./example-pic/推荐页.png)](./example-pic/推荐页.png) | [![播放页：进度条、字幕与弹幕控制](./example-pic/视频播放页.png)](./example-pic/视频播放页.png) |
 
-**推荐页**
-![推荐页](./example-pic/推荐页.png)
+<details>
+<summary>查看更多界面：分类、动态、直播、搜索、我的和追番</summary>
 
-**分类页**
-![分类页](./example-pic/分类页.png)
+| 分类 | 动态 |
+| :---: | :---: |
+| [![分类页](./example-pic/分类页.png)](./example-pic/分类页.png) | [![动态页](./example-pic/动态页.png)](./example-pic/动态页.png) |
+| **直播** | **搜索** |
+| [![直播页](./example-pic/直播页.png)](./example-pic/直播页.png) | [![搜索页](./example-pic/搜索页.png)](./example-pic/搜索页.png) |
+| **我的** | **追番** |
+| [![我的页](./example-pic/我的页.png)](./example-pic/我的页.png) | [![追番页](./example-pic/追番.png)](./example-pic/追番.png) |
 
-**动态页**
-![动态页](./example-pic/动态页.png)
+</details>
 
-**直播页**
-![直播页](./example-pic/直播页.png)
-
-**我的页**
-![我的页](./example-pic/我的页.png)
-
-**搜索页**
-![搜索页](./example-pic/搜索页.png)
-
-**追番**
-![追番](./example-pic/追番.png)
-
-**视频播放页**
-![视频播放页](./example-pic/视频播放页.png)
+以上截图来自 [MyFaith/blbl](https://github.com/MyFaith/blbl/tree/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8/example-pic)，展示两者共用的界面设计，并非 NewBiL 当前版本实拍。点击图片可查看原图。
 
 ## 功能概览
 
-- 顶部导航：推荐 / 分类 / 动态 / 直播 / 自定义 / 我的，右侧提供搜索与设置
-- 扫码登录入口
-- 视频播放：内置 ExoPlayer 和 IjkPlayer，支持分辨率、编码、倍速、字幕及弹幕等设置。IjkPlayer 无法加载时可使用 ExoPlayer。
-- 在「设置 → 播放设置 → 空降助手（社区标记）」开启社区跳过功能（默认关闭）。开启后会将视频 BV 号和分 P 编号发送至[空降助手](https://bsb.prts.cc)查询标记，不附带平台登录 Cookie。默认主站连接失败或出现服务端错误时才尝试[第二主站](https://bsb.prts.cc/mirrors)，自定义服务器不会自动切换。感谢 [BilibiliSponsorBlock 社区](https://github.com/BilibiliSponsorBlock/server)和[原项目作者 hanydd](https://github.com/hanydd/BilibiliSponsorBlock)。
-- 设置页：播放与弹幕偏好等
+| 场景 | 功能 |
+| --- | --- |
+| 大屏浏览 | 方向键导航、高对比度焦点、长标题滚动。可自定义首页标签与常用内容。 |
+| 视频播放 | 按片源选择画质、音质和偏好编码，支持倍速、字幕、弹幕及合集或分 P 连播。 |
+| 章节与跳过 | 按章节跳转，查看弹幕高能曲线。片头、片尾独立开关，也可启用社区空降标记。 |
+| 直播 | 跨分区人气榜、房间去重、封面图与关键帧切换。人气值不等于实时在线人数。 |
+| 番剧与影视 | 在「推荐 → 番剧」浏览或按片名搜索，登录后在「我的」查看追番和追剧。 |
+| 稍后再看 | 可选接力播放：同一账号在手机添加视频后，大屏提示是否播放。退出接力播放后移除该条目。 |
 
-## 直播、账号和更新
+## 使用与排查
 
-- **直播 → 人气榜**：按平台全分区人气顺序分页，按房间去重。人气值不是实时在线人数。可在「页面设置 → 直播页显示页面」隐藏该标签。
-- **封面图 / 关键帧**：直播页和直播分区详情右上角可直接切换。遥控器从末尾标签按右键进入。关键帧为平台定期生成的截图，不是实时视频；刷新列表时更新，未开播、缺图或加载失败时显示封面。
-- **账号切换**：打开顶栏头像，左右选择已保存的账号、游客或「＋」扫码添加，也可直接点选。当前账号带有勾选标记，外圈表示遥控器焦点。切到游客模式会保留已保存的账号，重启后仍保持未登录。游客模式不是设备锁，其他人也能切回账号；本机追番、偏好等设备数据仍共享。
-- **设置 → 关于应用 → GitHub 更新镜像**：默认仅直连，也可选单个预设（ghproxy.net / gh-proxy.com）、自定义 HTTPS 前缀、自动择优或手动测速。自动模式和测速会访问第三方镜像，镜像可看到 IP 与请求的版本，也可能滞后。官方摘要与文件长度均已知、服务器支持正确的 Range 响应时，可续传未完成的更新包。
-- **检查更新 → 下载并安装**：直连失败时尝试已配置的镜像。安装前检查包名、版本、渠道、签名与可用的 SHA-256；不接受降级，安装须由系统确认。首次更新可能需要在系统设置中允许 NewBiL 安装应用。旧版无法直连时，可手动安装本版以启用新机制。
+<details>
+<summary><strong>如何切换账号、使用遥控器和查看直播画面？</strong></summary>
 
-## 追番与跳过
+- **账号**：左右移动选择头像，勾选标记表示当前账号，外圈表示遥控器焦点。游客模式保留已保存的账号，重启后仍保持未登录。它不是设备锁，其他使用者也能切回账号。
+- **直播**：从直播页或直播分区的最后一个标签按右键，即可切换封面图与关键帧。关键帧是定期更新的截图，缺图或未开播时显示封面。
+- **稍后再看接力**：默认关闭，依赖同一账号的列表变化，不是系统投屏。
 
-- **Bangumi 追番**：在首页按星期浏览[独立日历](https://api.bgm.tv/calendar)，长按卡片加入或移出本机追番，点击标题进入站内番剧搜索。无需平台登录，不改动平台追番记录。已自定义首页时请手动勾选该标签。本地收藏不是 Bangumi 账号云端同步。
-- **弱网与离线**：先显示本机缓存与安装包内较新的番表，再从 Bangumi 刷新。官方请求超时或数据异常时，依次通过 GitHub API、raw 和已配置的 GitHub 镜像（须支持完整 raw 地址）读取[仓库备用番表](https://github.com/UTwelve/NewBiL/blob/bgm-data/calendar.json)。不附带账号 Cookie。成功后缓存 3 小时，再点当前星期可手动刷新。内置和备用番表为快照，页面标注来源及采集时间，不代表实时排期。无网络时可看已有日历和本地追番，搜索播放仍需联网。
-- 番表及小尺寸预览图源自 [Bangumi 番组计划](https://bgm.tv/calendar)，封面权利归原权利人所有。包内已收录的海报无需联网，新封面尝试从 `lain.bgm.tv` 加载；缺图时显示片名。备用番表在 Android Release 成功构建后刷新，也可手动运行 [Bangumi Calendar](https://github.com/UTwelve/NewBiL/actions/workflows/bangumi-calendar.yml)，只更新 `bgm-data` 分支。
-- **播放设置**：官方片头、官方片尾各有开关，均不要求开启社区空降。需片源提供对应标记。社区各类型可单独选择总是、仅一次、手动、仅标记或禁用。手动时可在控制栏隐藏后按确认键，或点提示跳过。进度条按类型分色，弹幕高能曲线可单独关闭。
-- **断流恢复**：ExoPlayer 点播异常时，从已成功读取的位置继续，单次打开最多重连两次。直播与 IjkPlayer 使用各自的恢复逻辑。
+</details>
 
-## 音频与电视诊断
+<details>
+<summary><strong>画质没切换、杜比音轨无声，怎么判断？</strong></summary>
 
-- **IjkPlayer**：支持 AC-3 与 E-AC-3 软件解码，输出 PCM，不支持 Atmos 直通。
-- **设置 → 其他设置 → 系统音频输出**：自动 / 优先直通 / 兼容 PCM，下一次播放生效。优先直通使用 ExoPlayer，当前默认内核为 Ijk 时会提示确认切换。不支持直通或倍速时尝试解码；直通时跳过音量均衡。能否直通取决于 Android、播放格式和输出设备。系统报告直通并不保证功放最终识别为 Atmos。
-- **调试信息**：点播时可对照目标与实际画质、偏好与实际编码，查看视频尺寸、帧率及音频输出。打开播放器设置中的「调试详情」可查看本次播放的详细数据和最近的画质切换失败提示。亮度与 RGB 图只采样视频层，不保存画面；PCM 峰值不使用麦克风。无采样不代表静音。
-- **设备信息**：显示应用 UI、当前和最高上报模式、刷新率、HDR、4K/60 硬解能力、媒体路由与系统音频格式。未检测到不代表设备一定不支持。
-- **网络**：通用设置提供手动网络诊断；其他设置可测速视频 CDN、固定推荐线路或主动开启自动择优。测速结果在本次运行内有效 30 分钟，Exo 点播持续低速且有备选时可尝试换线。
+- **画质**：播放菜单只列出当前片源提供的档位。打开「调试信息 → 调试详情」，对照目标画质、实际选流、视频尺寸和编码。若 ExoPlayer 切换异常，可在「设置 → 播放设置」关闭「无缝切换画质」，重新进入同一视频对照。
+- **显示**：「设置 → 设备信息」列出界面尺寸、系统显示模式、刷新率、HDR 和解码能力。视频解码尺寸不等于面板最终输出，系统未上报也不一定代表不支持。
+- **音频**：「设置 → 其他设置 → 系统音频输出」提供自动、优先直通和兼容 PCM，下次播放生效。直通使用 ExoPlayer，取决于音轨、系统和输出设备；系统报告直通不等于接收端已渲染 Atmos。IjkPlayer 支持 AC-3 / E-AC-3 软件解码，输出 PCM，不支持 Atmos 直通。
+- **采样**：亮度和 RGB 图只采样视频层，不保存画面。PCM 峰值不使用麦克风，没有采样数据也不代表静音。
 
-## 技术栈
+</details>
 
-- Kotlin + AndroidX + ViewBinding
-- AndroidX Media3 (ExoPlayer) / [IjkPlayer](https://github.com/cat3399/ijkplayer/tree/9027839eab07e613ec58e16a25b362840276d187)（含 arm64-v8a、armeabi-v7a、x86 和 x86_64 原生库）。[重编步骤、来源与许可](./NATIVE-AUDIO.md)
-- OkHttp
-- Protobuf-lite
-- Material / RecyclerView / ViewPager2
+<details>
+<summary><strong>播放卡顿、更新下载失败，或者想保留安装包？</strong></summary>
 
-## 构建
+- **播放线路**：「设置 → 通用设置 → 网络诊断」可检查服务连接。「其他设置」提供 CDN 测速、固定推荐线路和自动择优。测速结果在本次运行内有效 30 分钟，ExoPlayer 点播持续低速时可尝试备用线路。
+- **更新镜像**：「设置 → 关于应用 → GitHub 更新镜像」默认仅直连，可选预设、自定义 HTTPS 镜像、自动择优或手动测速。第三方镜像可能滞后，也可看到访问 IP 和请求的版本。官方摘要、文件长度已知且服务器支持正确的 Range 响应时，可断点续传。
+- **保存位置**：从 v0.1.38 测试版起，可在「关于应用」将「更新包保存位置」从应用缓存改为系统下载目录 `Download` 或文档目录 `Documents`。Android 6–9 写入公共目录需要存储权限。公共副本不会覆盖同名文件，取消安装后也会保留，需手动删除。
+- **安装**：首次更新可能需要允许 NewBiL 安装应用。若应用内更新不可用，请从本仓库 [Releases](https://github.com/UTwelve/NewBiL/releases) 下载签名 APK。
 
-环境要求：JDK 17，Android SDK（compileSdk 36）。
+</details>
 
-本地测试和调试包（Windows 下将 `./gradlew` 换成 `gradlew.bat`）：
+<details>
+<summary><strong>空降助手如何工作？会发送哪些信息？</strong></summary>
 
-```
+「设置 → 播放设置 → 空降助手（社区标记）」默认关闭。开启后，应用向[空降助手](https://bsb.prts.cc)发送视频 BV 号和分 P 编号以查询标记，不附带平台登录 Cookie。默认主站连接失败或发生服务端错误时会尝试[第二主站](https://bsb.prts.cc/mirrors)，自定义服务器不会自动切换。
+
+不同类型的片段可分别设置为总是跳过、仅一次、手动、仅标记或禁用。手动模式下，隐藏控制栏后按确认键或点击提示即可跳过。片源自带的片头、片尾标记不依赖此服务。
+
+</details>
+
+## 问题反馈
+
+请先[搜索已有问题](https://github.com/UTwelve/NewBiL/issues)，再[提交反馈](https://github.com/UTwelve/NewBiL/issues/new)。请写明应用版本和渠道、设备型号、Android 版本、复现步骤、预期结果与实际表现。播放问题请附播放器内核、画质和编码。
+
+> **隐私提醒**：Issues 公开可见。请勿上传登录信息、二维码、配置备份或完整日志。诊断日志需手动导出，分享前请移除个人信息。
+
+## 开发与构建
+
+**Kotlin · AndroidX · ViewBinding · Media3 · IjkPlayer · OkHttp · Protobuf Lite**
+
+使用 JDK 17 和 Android SDK 36。要复现某个发布版本，请检出对应的 Git 标签；`main` 不一定包含最新测试版的功能。
+
+```bash
+git clone https://github.com/UTwelve/NewBiL.git
+cd NewBiL
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-本地正式构建启用 R8 和资源压缩。将自己的签名库放在 `keystore/release.keystore`，通过环境变量配置下方的两项密码和密钥别名。不要提交签名库或密码。
+Windows 下将 `./gradlew` 换为 `gradlew.bat`。原生播放器的来源、许可和重编步骤见 [NATIVE-AUDIO.md](./NATIVE-AUDIO.md)。
 
+<details>
+<summary><strong>签名构建与 GitHub Actions 发布</strong></summary>
+
+NewBiL 的应用 ID 为 `com.utwelve.newbil`，可与[历史留存版 v0.1.29](https://github.com/UTwelve/NewBiL/releases/tag/v0.1.29) 并存。两者不共享账号或设置，不可互相覆盖升级。
+
+本地签名构建使用 `keystore/release.keystore`，通过环境变量设置 `RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS` 和 `RELEASE_KEY_PASSWORD`。不要提交签名库或密码。使用自己的证书签名时，不能覆盖本仓库的签名版本。
+
+```bash
+./gradlew :app:assembleRelease -PversionName=0.1.38 -PversionCode=17
 ```
-./gradlew :app:assembleRelease -PversionName=0.1.36 -PversionCode=10
-```
 
-## GitHub Actions
+在 [Android Release](https://github.com/UTwelve/NewBiL/actions/workflows/android-release.yml) 中选择源码分支和递增的三段式数字版本号。测试版不使用第四段或 `-beta` 后缀。公开标签不重复使用，版本码取工作流运行序号。
 
-在 [Android Release](https://github.com/UTwelve/NewBiL/actions/workflows/android-release.yml) 选择源码分支，输入三段式数字版本号 `version_name`（例如 `0.1.38`）。测试版也使用递增的三段数字，不使用第四段或 `-beta` 后缀。公开版本不重复使用标签。
+| 模式 | 结果 |
+| --- | --- |
+| `prerelease`（默认） | 发布签名 APK 和更新清单，标记为 Pre-release，不替换 Latest 或正式版 R2 文件。 |
+| `publish` | 发布正式版，并更新 Latest。 |
+| `artifact` | 仅保存 APK 和混淆映射到 Actions，不创建 Release。公开仓库的产物并非私密文件。 |
+| `verify` | 运行测试、构建和签名校验，不上传 APK，不创建 Release。 |
 
-- `prerelease`（默认）：通过测试与签名验证后，将 APK 和更新清单发布到 GitHub Releases 并标为 Pre-release。不替换 Latest 或正式版 R2 文件。应用内需选择「正式版和测试版」才能发现测试版。
-- `verify`：运行测试并构建签名 APK，校验版本、应用名称、包名和四种架构的播放器库，不上传 APK 或发布版本。
-- `artifact`：验证后保存 APK 和混淆映射到 Actions 构建产物，不创建 Release。公开仓库的构建产物并非私密文件。
-- `publish`：验证后发布签名 APK 和 `NewBiL-update.json` 更新清单，不覆盖已存在的正式版。使用同一签名库，内部版本号取该工作流的运行序号。发布前请核对版本号、更新记录及分发授权。
+签名工作流需要在 GitHub Secrets 中配置 `RELEASE_KEYSTORE_BASE64` 及上述三个签名变量。[Android Debug](https://github.com/UTwelve/NewBiL/actions/workflows/android-debug.yml) 默认仅保存调试产物，不用于正式升级。
 
-[Android Debug](https://github.com/UTwelve/NewBiL/actions/workflows/android-debug.yml) 默认仅保存调试构建产物，文件名带 `-debug` 后缀，不用于正式升级。两套流程都拒绝使用 `0.1.29` 留存版号。
+</details>
 
-需要在仓库 Secrets 中配置：
+## 项目来源与致谢
 
-- `RELEASE_KEYSTORE_BASE64`
-- `RELEASE_STORE_PASSWORD`
-- `RELEASE_KEY_ALIAS`
-- `RELEASE_KEY_PASSWORD`
+NewBiL 源自 [cat3399/blbl](https://github.com/cat3399/blbl)，自 v0.1.31 起以 [MyFaith/blbl · next](https://github.com/MyFaith/blbl/tree/d6321ab6a7ef144a5c35c7e35fc55ae1197c7cd8) 为界面和播放体验的开发基线，由 [UTwelve](https://github.com/UTwelve) 独立维护，与官方平台无隶属关系。感谢原作者、上游贡献者和参与测试的用户。
 
-## 感谢
+- **接口与交互参考**：[bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)、[BBLL](https://github.com/xiaye13579/BBLL)、[PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus)。
+- **播放器与编解码**：[AndroidX Media3](https://github.com/androidx/media)、[IjkPlayer](https://github.com/bilibili/ijkplayer)、[debugly 移植版](https://github.com/debugly/ijkplayer)、[cat3399 构建版本](https://github.com/cat3399/ijkplayer/tree/9027839eab07e613ec58e16a25b362840276d187)、[FFmpeg](https://ffmpeg.org/)。
+- **社区标记与番表**：[BilibiliSponsorBlock 社区](https://github.com/BilibiliSponsorBlock/server)、[hanydd](https://github.com/hanydd/BilibiliSponsorBlock)、[Bangumi 番组计划](https://bgm.tv/calendar)（旧版日历和海报）。
 
-- 感谢 MyFaith 提供界面、播放体验和截图参考，感谢 cat3399 和原项目贡献者，以及参与测试和反馈的用户。
-- [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect) 的接口资料、[BBLL](https://github.com/xiaye13579/BBLL) 的页面设计与交互思路，以及 [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus) 等客户端的实现参考。
-- [AndroidX Media3](https://github.com/androidx/media)、[IjkPlayer](https://github.com/bilibili/ijkplayer)、[debugly 的移植版本](https://github.com/debugly/ijkplayer) 和 [FFmpeg](https://ffmpeg.org/) 等播放器项目。
-
-## 免责声明
+## 使用声明
 
 本项目仅供学习交流，禁止用于其他用途。请在安装后 24 小时内卸载应用并删除 APK。不得从事非法活动、干扰平台正常运营或传播恶意软件。
 
-1. 🚫禁止在相关官方平台及官方账号区域（如官方微博评论区）宣传本项目
-2. 🚫禁止在微信公众号平台宣传本项目
-3. 🚫禁止利用本项目牟利，本项目无任何盈利行为，第三方盈利与本项目无关
+- 禁止在相关官方平台及官方账号区域（如官方微博评论区）宣传本项目。
+- 禁止在微信公众号平台宣传本项目。
+- 禁止利用本项目牟利。本项目无任何盈利行为，第三方盈利与本项目无关。
 
 内容及第三方组件的权利归各自权利人所有。本说明不授予额外的再分发权。分发前请核实原项目、播放器及其他依赖的授权、许可声明和对应源码提供要求。
