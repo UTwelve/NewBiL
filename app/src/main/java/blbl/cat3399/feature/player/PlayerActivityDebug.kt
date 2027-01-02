@@ -22,6 +22,7 @@ import blbl.cat3399.feature.player.engine.BlblPlayerEngine
 import blbl.cat3399.feature.player.engine.DashMpdGenerator
 import blbl.cat3399.feature.player.engine.ExoPlayerEngine
 import blbl.cat3399.feature.player.engine.IjkPlayerEngine
+import com.google.android.material.color.MaterialColors
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
 import java.util.Locale
 
@@ -88,6 +89,7 @@ internal fun PlayerActivity.showPlaybackDebugDetails() {
         ScrollView(context).apply {
             isFocusable = true
             addView(TextView(context).apply {
+                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
                 textSize = 14f
                 setLineSpacing(0f, 1.15f)
                 text = snapshot
@@ -163,6 +165,9 @@ private fun PlayerActivity.buildDebugText(engine: BlblPlayerEngine, detailed: Bo
         val buffer = buffered?.takeIf { it >= 0 }?.let { String.format(Locale.US, "%.1f s", it / 1000.0) } ?: "未知"
         val shortHost = if (host != null && host.length > 32) host.take(31) + "…" else host ?: "未知"
         row("网络", "缓冲 $buffer · CDN $shortHost")
+        if (binding.debugOverlay.isLaidOut && !binding.videoHistogram.canSample) {
+            row("图表", "空间不足，已折叠")
+        }
         return text
     }
 
@@ -177,7 +182,11 @@ private fun PlayerActivity.buildDebugText(engine: BlblPlayerEngine, detailed: Bo
     val br = bitrate?.takeIf { it > 0 }?.let { if (it < 1000) "$it bps" else "${it / 1000} kbps" } ?: "未知"
     row("解码", "${decoder ?: "未知"} · 码率 $br")
     row("显示", "系统当前 ${currentDisplayMode()}")
+    row("图表", binding.videoHistogram.samplingSummary)
     text.append('\n').append(binding.playbackDisplayDetails(this, engine, audio))
+    if (engine is ExoPlayerEngine && engine.audioMeterRoute == MeterRoute.PASSTHROUGH) {
+        text.append("\n系统直通不代表接收端已渲染 Atmos。")
+    }
     row("网络", "视频 CDN ${host ?: "未知"}")
     debug.audioTransferHost?.takeIf { it.isNotBlank() && it != host }?.let { row("音频", "CDN $it") }
     if (snap != null) {

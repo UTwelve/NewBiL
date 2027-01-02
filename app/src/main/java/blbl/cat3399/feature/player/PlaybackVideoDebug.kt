@@ -129,7 +129,13 @@ internal fun ActivityPlayerBinding.startPlaybackDebug(
                         if (!TextUtils.equals(tvDebug.text, text)) tvDebug.text = text
                     }
                     if (visible && videoHistogram.canSample && engine.playbackState == Player.STATE_READY) {
-                        videoHistogram.setAudioPeak(exo?.pollPcmPeak())
+                        val route = exo?.audioMeterRoute ?: MeterRoute.IJK
+                        val playing = engine.isPlaying
+                        val peak = if (playing && route.unavailable == null) exo?.pollPcmPeak() else {
+                            exo?.stopPcmPeak()
+                            null
+                        }
+                        videoHistogram.setAudioPeak(route, playing, peak)
                         videoHistogram.sample(videoLayer(engine))
                         sampling = true
                     } else if (sampling) {

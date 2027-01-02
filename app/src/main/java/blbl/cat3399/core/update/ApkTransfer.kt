@@ -45,11 +45,12 @@ internal class ApkTransfer(private val dir: File, update: ApkUpdater.RemoteUpdat
         check(total == null || total in 1..MAX_APK) { "安装包大小异常" }
         if (!append) partial?.delete()
         val resumable = key != null && total != null
-        val file = if (resumable) File(dir, "$prefix$total.apk") else File.createTempFile("download-", ".apk", dir)
+        val file = if (resumable) File(dir, "$prefix$total.apk") else localWrite { File.createTempFile("download-", ".apk", dir) }
         val startAt = if (append) offset else 0L
         var downloaded = startAt
         try {
-            FileOutputStream(file, append).use { output ->
+            val output = localWrite { FileOutputStream(file, append) }
+            try {
                 val input = body.byteStream()
                 val buf = ByteArray(32 * 1024)
                 val start = System.nanoTime()
@@ -60,7 +61,7 @@ internal class ApkTransfer(private val dir: File, update: ApkUpdater.RemoteUpdat
                     if (count < 0) break
                     downloaded += count
                     check(downloaded <= (total ?: MAX_APK)) { "安装包过大" }
-                    output.write(buf, 0, count)
+                    localWrite { output.write(buf, 0, count) }
                     val elapsed = (System.nanoTime() - start) / 1_000_000L
                     if (elapsed - lastEmit >= 200) {
                         lastEmit = elapsed
@@ -68,6 +69,8 @@ internal class ApkTransfer(private val dir: File, update: ApkUpdater.RemoteUpdat
                     }
                 }
                 check(downloaded > 0 && (total == null || total == downloaded)) { "安装包下载不完整" }
+            } finally {
+                localWrite { output.close() }
             }
             return file
         } catch (e: Exception) {
@@ -77,6 +80,13 @@ internal class ApkTransfer(private val dir: File, update: ApkUpdater.RemoteUpdat
     }
 
     companion object {
+        // Keep disk errors distinct from retryable response-body reads.
+        private inline fun <T> localWrite(block: () -> T): T = try {
+            block()
+        } catch (e: IOException) {
+            throw IllegalStateException("无法写入更新包，请检查存储空间", e)
+        }
+
         const val SAMPLE = 64L * 1024
         private const val MAX_APK = 256L * 1024 * 1024
 

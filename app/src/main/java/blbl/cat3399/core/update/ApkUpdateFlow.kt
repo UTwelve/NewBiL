@@ -50,12 +50,14 @@ object ApkUpdateFlow {
         var selectedUpdate = versions[selectedIndex]
         var titleView: TextView? = null
         var changelogView: TextView? = null
+        var installButton: TextView? = null
 
         fun renderSelectedVersion() {
             selectedUpdate = versions[selectedIndex]
             val titlePrefix = if (selectedIndex == 0) "发现新版本" else "版本"
             titleView?.text = "$titlePrefix ${selectedUpdate.displayVersion}"
             changelogView?.text = selectedUpdate.displayChangelog
+            installButton?.text = if (ApkUpdater.hasCachedApk(activity, selectedUpdate)) "继续安装" else "下载并安装"
         }
 
         return AppPopup.custom(
@@ -92,6 +94,8 @@ object ApkUpdateFlow {
             preferredActionRole = PopupActionRole.POSITIVE,
             onModalAttached = { modalRoot ->
                 titleView = modalRoot.findViewById(R.id.tv_title)
+                val actions = modalRoot.findViewById<ViewGroup>(R.id.actions)
+                installButton = actions?.getChildAt(actions.childCount - 1)?.findViewById<TextView>(R.id.tv_text)
                 renderSelectedVersion()
             },
             onDismiss = onDismiss,
@@ -174,7 +178,8 @@ object ApkUpdateFlow {
 
         val now = System.currentTimeMillis()
         val cooldownLeftMs = ApkUpdater.cooldownLeftMs(now)
-        if (cooldownLeftMs > 0) {
+        val cached = ApkUpdater.hasCachedApk(activity, update)
+        if (!cached && cooldownLeftMs > 0) {
             AppToast.show(activity, "操作太频繁，请稍后再试（${(cooldownLeftMs / 1000).coerceAtLeast(1)}s）")
             return null
         }
@@ -184,8 +189,8 @@ object ApkUpdateFlow {
         val popup =
             AppPopup.progress(
                 context = activity,
-                title = "下载更新",
-                status = "准备下载 v${update.displayVersion}…",
+                title = "应用更新",
+                status = if (cached) "正在复验已下载的安装包…" else "准备下载 v${update.displayVersion}…",
                 negativeText = "取消",
                 cancelable = true,
                 onNegative = { pending?.cancel() },
@@ -215,9 +220,14 @@ object ApkUpdateFlow {
                                     val prefix = if (dlState.retry) "换源重试" else "正在连接"
                                     popup.updateStatus("$prefix ${dlState.host}…")
                                 }
+                                ApkUpdater.Progress.Restarting -> popup.updateStatus("更新源不支持续传，正在重新连接…")
+                                ApkUpdater.Progress.CheckingCache -> {
+                                    popup.updateProgress(100)
+                                    popup.updateStatus("正在复验已下载的安装包…")
+                                }
                                 ApkUpdater.Progress.Verifying -> {
-                                    popup.updateProgress(null)
-                                    popup.updateStatus("正在校验安装包、版本和签名…")
+                                    popup.updateProgress(100)
+                                    popup.updateStatus("下载完成，正在校验安装包…")
                                 }
                                 is ApkUpdater.Progress.Downloading -> {
                                     val pct = dlState.percent
@@ -228,7 +238,6 @@ object ApkUpdateFlow {
                         }
 
                     if (destination != UpdateDestination.CACHE) {
-                        popup.updateProgress(null)
                         popup.updateStatus("正在保存到${destination.label}…")
                         try {
                             withContext(Dispatchers.IO) {
@@ -252,9 +261,8 @@ object ApkUpdateFlow {
                     activity.lifecycle.withResumed { ensureActive() }
                     popup.updateStatus("正在复验并准备系统安装确认…")
                     withContext(Dispatchers.IO) {
+                        // commit() precedes user confirmation. Retain the verified cache for retries.
                         ApkInstaller.install(activity, apkFile, update)
-                        // PackageInstaller now owns its own copy; keep the user-selected public APK.
-                        if (destination != UpdateDestination.CACHE) apkFile.delete()
                     }
                 } catch (_: CancellationException) {
                     if (!activity.isDestroyed) AppToast.show(activity, "已取消更新")

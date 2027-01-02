@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.PixelCopy
 import android.view.SurfaceView
@@ -64,16 +65,18 @@ class VideoHistogramView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val pixels = IntArray(96 * 54)
     private var bitmap: Bitmap? = null
-    private var generation = 0
-    private var pending = false
+    private val requests = FrameRequestGate()
     private var status: String? = "等待视频帧"
     private var peakDb: Float? = null
+    private var meter = "等待音频"
+    internal val samplingSummary: String
+        get() = if (!canSample) "空间不足，图表已折叠" else "${status ?: "亮度 / RGB"} · 已采样 ${requests.samples} 次 · $meter"
 
     // The preceding text gets first use of the space left by the side panel and seek hint.
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = resolveSize((224 * density).roundToInt(), widthMeasureSpec)
         val h = resolveSize((154 * density).roundToInt(), heightMeasureSpec)
-        if (w < 180 * density || h < 132 * density) setMeasuredDimension(0, 0) else setMeasuredDimension(w, h)
+        if (w < 144 * density || h < 112 * density) setMeasuredDimension(0, 0) else setMeasuredDimension(w, h)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -83,15 +86,18 @@ class VideoHistogramView @JvmOverloads constructor(
 
     internal val canSample: Boolean get() = isShown && width > 0 && height > 0
 
-    fun setAudioPeak(peak: Float?) {
-        peakDb = peak?.let { if (it > 0f) 20f * log10(it) else Float.NEGATIVE_INFINITY }
+    internal fun setAudioPeak(route: MeterRoute, playing: Boolean, peak: Float?) {
+        peakDb = peak?.takeIf { playing && route.unavailable == null && it.isFinite() && it >= 0f }
+            ?.let { if (it > 0f) 20f * log10(it) else Float.NEGATIVE_INFINITY }
+        meter = meterStatus(route, playing, peakDb)
         invalidate()
     }
 
     fun reset() {
-        generation++
+        requests.reset()
         bitmap = null
         peakDb = null
+        meter = "等待音频"
         pixels.fill(0)
         status = "等待视频帧"
         invalidate()
@@ -104,40 +110,49 @@ class VideoHistogramView @JvmOverloads constructor(
 
     // Only sample the app's video layer. Never copy the window, UI, or subtitles.
     fun sample(video: View?) {
-        if (pending || !canSample) return
+        if (!canSample) return
+        val now = SystemClock.elapsedRealtime()
+        if (requests.expire(now)) {
+            // The abandoned copy may still write to this bitmap. Never reuse its target.
+            bitmap = null
+            status = "采样超时，重试中"
+            invalidate()
+            return
+        }
         if (video == null || !video.isShown || video.width <= 0 || video.height <= 0) {
             status = "等待视频画面"
             invalidate()
             return
         }
-        val token = generation
+        val token = requests.start(now) ?: return
         val target = bitmap ?: Bitmap.createBitmap(96, 54, Bitmap.Config.ARGB_8888).also { bitmap = it }
-        fun finish(success: Boolean) {
-            pending = false
-            if (token != generation || !canSample) return
-            status = if (success) {
+        fun finish(error: String?) {
+            if (!requests.complete(token) || !canSample) return
+            status = error ?: run {
                 target.getPixels(pixels, 0, target.width, 0, 0, target.width, target.height)
-                if (pixels.all { it ushr 24 == 0 }) "当前视频层无法采样" else {
+                if (pixels.all { it ushr 24 == 0 }) "视频层返回空画面" else {
                     graph.update(pixels)
+                    requests.recordFrame()
                     null
                 }
-            } else "当前视频层无法采样"
+            }
             invalidate()
         }
-        pending = true
         try {
             when {
-                video is SurfaceView && Build.VERSION.SDK_INT >= 24 && video.holder.surface.isValid ->
-                    PixelCopy.request(video, target, { finish(it == PixelCopy.SUCCESS) }, main)
+                video is SurfaceView && Build.VERSION.SDK_INT < 24 -> finish("系统不支持此视频层采样")
+                video is SurfaceView && !video.holder.surface.isValid -> finish("等待视频层就绪")
+                video is SurfaceView && Build.VERSION.SDK_INT >= 24 ->
+                    PixelCopy.request(video, target, { finish(frameCopyError(it)) }, main)
                 video is TextureView && video.isAvailable -> {
                     target.eraseColor(0)
-                    video.getBitmap(target)
-                    finish(true)
+                    finish(if (video.getBitmap(target) != null) null else "纹理读取失败")
                 }
-                else -> finish(false)
+                video is TextureView -> finish("等待视频纹理就绪")
+                else -> finish("此渲染方式不支持采样")
             }
         } catch (_: RuntimeException) {
-            finish(false)
+            finish("画面读取失败，重试中")
         }
     }
 
@@ -152,14 +167,9 @@ class VideoHistogramView @JvmOverloads constructor(
         paint.style = Paint.Style.FILL
         paint.color = 0xfff1f4fb.toInt()
         val db = peakDb
-        val meter = when {
-            db == null -> "PCM 峰值：未采样"
-            !db.isFinite() -> "PCM 峰值：0"
-            else -> "PCM ${db.roundToInt()} dBFS"
-        }
         canvas.drawText(meter, 0f, h + 16 * density, paint)
         if (db != null) {
-            val left = w * 0.52f
+            val left = maxOf(w * 0.52f, paint.measureText(meter) + 5f * density).coerceAtMost(w)
             paint.color = 0x40ffffff
             canvas.drawRect(left, h + 9 * density, w, h + 15 * density, paint)
             paint.color = if (db >= -1f) 0xffffac64.toInt() else 0xff64ebba.toInt()
@@ -167,9 +177,12 @@ class VideoHistogramView @JvmOverloads constructor(
             canvas.drawRect(left, h + 9 * density, left + fill * (w - left), h + 15 * density, paint)
         }
         paint.color = 0xfff1f4fb.toInt()
-        canvas.drawText("画面采样 · 亮度 / RGB", 0f, paint.textSize, paint)
+        canvas.drawText("亮度 / RGB", 0f, paint.textSize, paint)
+        val count = "#${requests.samples}"
+        paint.color = if (status == null) 0xff64ebba.toInt() else 0xffffbc70.toInt()
+        canvas.drawText(count, w - paint.measureText(count), paint.textSize, paint)
         status?.let {
-            paint.color = 0xffaab3c0.toInt()
+            paint.color = 0xffffbc70.toInt()
             canvas.drawText(it, 0f, h * 0.55f, paint)
             return
         }

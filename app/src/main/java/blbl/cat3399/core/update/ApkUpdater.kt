@@ -30,7 +30,6 @@ import java.io.File
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
 
 object ApkUpdater {
     private const val REPOSITORY = "UTwelve/NewBiL"
@@ -67,7 +66,9 @@ object ApkUpdater {
     sealed class Progress {
         data object Testing : Progress()
         data class Connecting(val host: String, val retry: Boolean) : Progress()
+        data object CheckingCache : Progress()
         data object Verifying : Progress()
+        data object Restarting : Progress()
 
         data class Downloading(
             val downloadedBytes: Long,
@@ -76,7 +77,8 @@ object ApkUpdater {
         ) : Progress() {
             val percent: Int? =
                 totalBytes?.takeIf { it > 0 }?.let { total ->
-                    ((downloadedBytes.toDouble() / total.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+                    // Report completion only after EOF and a successful file close.
+                    (downloadedBytes * 100L / total).coerceIn(0L, 99L).toInt()
                 }
 
             val hint: String =
@@ -220,7 +222,11 @@ object ApkUpdater {
         throw IOException("更新地址跳转过多")
     }
 
-    internal suspend fun <T> firstAvailable(urls: List<String>, attempt: suspend (String) -> T): T {
+    internal suspend fun <T> firstAvailable(
+        urls: List<String>,
+        retryable: (Exception) -> Boolean = { true },
+        attempt: suspend (String) -> T,
+    ): T {
         var failure: Exception? = null
         for (url in urls) {
             currentCoroutineContext().ensureActive()
@@ -230,6 +236,7 @@ object ApkUpdater {
                 throw cancel
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
+                if (!retryable(e)) throw e
                 failure = e
             }
         }
@@ -266,7 +273,7 @@ object ApkUpdater {
     ): RemoteUpdate {
         val urls = sources(mirror, debug = debug, automatic = automatic, includePrereleases = includePrereleases)
         suspend fun load(url: String) = parseMetadata(readRaw(url), url, includePrereleases, debug)
-        if (!automatic || urls.size == 1) return firstAvailable(urls, ::load)
+        if (!automatic || urls.size == 1) return firstAvailable(urls, attempt = ::load)
         return firstAvailable(urls.take(2)) { url ->
             if (url == RELEASES_URL) return@firstAvailable load(url)
             val results = probeSources(urls.drop(1), ::load)
@@ -440,25 +447,69 @@ object ApkUpdater {
         } + "\n\n耗时含$metadata 与 64 KB 安装包样本，不会修改当前设置。"
     }
 
+    private fun cacheFile(context: Context, update: RemoteUpdate) =
+        File(File(context.cacheDir, "newbil_updates"), apkFileName(update.versionName))
+
+    // A hint for the UI only. Revalidate on every attempt, including after process death.
+    internal fun hasCachedApk(context: Context, update: RemoteUpdate): Boolean = cacheFile(context, update).isFile
+
     internal suspend fun downloadApkToCache(
         context: Context,
         update: RemoteUpdate,
         onProgress: (Progress) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         require(isRemoteNewer(update.versionName)) { "禁止安装旧版本" }
-        val dir = File(context.cacheDir, "newbil_updates").apply { mkdirs() }
-        val target = File(dir, "update.apk")
-        if (target.exists()) {
-            onProgress(Progress.Verifying)
+        val target = cacheFile(context, update)
+        val dir = checkNotNull(target.parentFile)
+        check(dir.isDirectory || dir.mkdirs()) { "无法创建更新目录，请检查存储空间" }
+        // Keep one verified private package across permission dialogs and cancelled installs.
+        dir.listFiles().orEmpty().filter {
+            it != target && (it.name == "update.apk" || (it.name.startsWith("NewBiL-v") && it.name.endsWith(".apk")))
+        }.forEach { it.delete() }
+        obtainVerifiedApk(target, onProgress, { ApkInstaller.verify(context, it, update) }) {
+            downloadFromSources(dir, update, onProgress)
+        }
+    }
+
+    internal suspend fun obtainVerifiedApk(
+        target: File,
+        onProgress: (Progress) -> Unit,
+        verify: suspend (File) -> Unit,
+        download: suspend () -> File,
+    ): File {
+        currentCoroutineContext().ensureActive()
+        if (target.isFile) {
+            onProgress(Progress.CheckingCache)
             try {
-                ApkInstaller.verify(context, target, update)
-                return@withContext target
+                verify(target)
+                return target
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
-                check(target.delete()) { "无法替换缓存的更新包" }
+            } catch (invalid: IllegalStateException) {
+                currentCoroutineContext().ensureActive()
+                check(target.delete()) { "无法清理失效的安装包" }
+                throw IllegalStateException("缓存校验失败，请重新下载：${invalid.message}", invalid)
             }
         }
+        // Never feed verification, storage or installation errors back into mirror selection.
+        val part = download()
+        try {
+            currentCoroutineContext().ensureActive()
+            onProgress(Progress.Verifying)
+            verify(part)
+            currentCoroutineContext().ensureActive()
+            check(part.renameTo(target)) { "无法保存更新包，请检查存储空间" }
+            return target
+        } finally {
+            part.delete()
+        }
+    }
+
+    private suspend fun downloadFromSources(
+        dir: File,
+        update: RemoteUpdate,
+        onProgress: (Progress) -> Unit,
+    ): File {
         val prefs = BiliClient.prefs
         val automatic = prefs.autoUpdateMirror
         val urls = sources(prefs.updateMirror, update.versionName, automatic = automatic)
@@ -468,36 +519,18 @@ object ApkUpdater {
             // GitHub may ignore or reject a probe; never remove the official fallback.
             (valid + urls.first()).distinct()
         } else urls
-        firstAvailable(ordered) { url ->
+        return firstAvailable(ordered, retryable = { it is IOException }) { url ->
             onProgress(Progress.Connecting(url.toHttpUrl().host, retry = url != ordered.first()))
             val transfer = ApkTransfer(dir, update)
             suspend fun download(range: String?) = read(url, metadata = false, range = range) { response ->
                 transfer.receive(response, onProgress)
             }
-            suspend fun verifyAndSave(part: File): File {
-                try {
-                    ensureActive()
-                    onProgress(Progress.Verifying)
-                    ApkInstaller.verify(context, part, update)
-                    ensureActive()
-                    check(part.renameTo(target)) { "无法保存更新包" }
-                    return target
-                } finally {
-                    part.delete()
-                }
+            download(transfer.range) ?: run {
+                // Only an explicitly rejected partial range allows a fresh request here.
+                check(transfer.range != null) { "安装包响应异常" }
+                onProgress(Progress.Restarting)
+                checkNotNull(download(null)) { "更新源不支持完整下载" }
             }
-            val part = download(transfer.range)
-            if (part != null) {
-                try {
-                    return@firstAvailable verifyAndSave(part)
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (e: IllegalStateException) {
-                    // A stale prefix must not poison the only working source.
-                    if (transfer.range == null) throw e
-                }
-            }
-            verifyAndSave(checkNotNull(download(null)))
         }
     }
 

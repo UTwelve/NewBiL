@@ -50,10 +50,12 @@ import blbl.cat3399.feature.player.AudioOutputPolicy
 import blbl.cat3399.feature.player.CdnFailoverDataSourceFactory
 import blbl.cat3399.feature.player.CdnFailoverState
 import blbl.cat3399.feature.player.DebugStreamKind
+import blbl.cat3399.feature.player.MeterRoute
 import blbl.cat3399.feature.player.Playable
 import blbl.cat3399.feature.player.audioOutputRoute
 import blbl.cat3399.feature.player.audioTrackOutput
 import blbl.cat3399.feature.player.isPassthroughEncoding
+import blbl.cat3399.feature.player.meterRoute
 import okhttp3.OkHttpClient
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -148,6 +150,12 @@ internal class ExoPlayerEngine(
     private var lastAudioNotice: String? = null
     internal var lastAudioOutput: String? = null
         private set
+    // AudioTrack callbacks and the debug overlay share ExoPlayer's application looper.
+    internal var audioMeterRoute = MeterRoute.UNKNOWN
+        private set(value) {
+            field = value
+            stopPcmPeak() // Discard the previous track's sample, even for another PCM track.
+        }
     internal var lastAudioError: String? = null
         private set
 
@@ -361,12 +369,14 @@ internal class ExoPlayerEngine(
                     val route = audioOutputRoute(config.encoding, config.offload, audioPolicy.pcmReason)
                     val output = audioTrackOutput(config.encoding, config.channelConfig, config.sampleRate)
                     lastAudioOutput = "${audioPolicy.mode.label} · $route · $output"
+                    audioMeterRoute = meterRoute(config.encoding, config.offload)
                 }
 
                 override fun onAudioDisabled(eventTime: AnalyticsListener.EventTime, decoderCounters: DecoderCounters) {
                     // Track release callbacks can arrive after a replacement has already initialized.
                     encodedTrack = false
                     lastAudioOutput = null
+                    audioMeterRoute = MeterRoute.UNKNOWN
                 }
 
                 override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
@@ -402,6 +412,7 @@ internal class ExoPlayerEngine(
         encodedTrack = false
         audioDecoderName = null
         lastAudioOutput = null
+        audioMeterRoute = MeterRoute.UNKNOWN
         lastAudioError = null
         AppLog.i(
             "QualitySwitch",
@@ -530,6 +541,7 @@ internal class ExoPlayerEngine(
         if (playbackState != Player.STATE_READY && playbackState != Player.STATE_BUFFERING) return false
         encodedTrack = false
         lastAudioOutput = null
+        audioMeterRoute = MeterRoute.UNKNOWN
         exoPlayer.stop()
         exoPlayer.prepare()
         return true

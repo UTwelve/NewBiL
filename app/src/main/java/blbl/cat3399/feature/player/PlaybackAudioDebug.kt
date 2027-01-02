@@ -15,9 +15,15 @@ internal data class PlaybackAudioDebug(val details: String, val output: String) 
 internal fun playbackAudioDebug(engine: BlblPlayerEngine): PlaybackAudioDebug =
     when (engine) {
         is ExoPlayerEngine -> engine.audioDebugInfo()
-        is IjkPlayerEngine -> PlaybackAudioDebug(engine.audioDebugText() + " · Ijk 仅解码，不支持直通", "Ijk 仅解码 · 不支持直通")
+        is IjkPlayerEngine -> ijkAudioDebug(engine.audioDebugText())
         else -> PlaybackAudioDebug("音轨 未知", "未知")
     }
+
+internal fun ijkAudioDebug(text: String): PlaybackAudioDebug {
+    // Before preparation Ijk only has an input line. Keep the capability note off that line.
+    val separator = if ('\n' in text) " · " else "\n"
+    return PlaybackAudioDebug("$text${separator}Ijk 仅解码，不支持直通", "Ijk 仅解码 · 不支持直通")
+}
 
 private fun ExoPlayerEngine.audioDebugInfo(): PlaybackAudioDebug {
     val tracks = exoPlayer.currentTracks
@@ -54,8 +60,13 @@ private fun ExoPlayerEngine.audioDebugInfo(): PlaybackAudioDebug {
         error = lastAudioError,
         label = label,
     )
-    return PlaybackAudioDebug(details, output?.substringBefore('（') ?: "未知")
+    return PlaybackAudioDebug(details, compactAudioOutput(output))
 }
+
+// Omit the reason in the overlay, but keep the AudioTrack format following it.
+private val outputNote = Regex("（[^）]*）")
+
+internal fun compactAudioOutput(output: String?): String = output?.replace(outputNote, "") ?: "未知"
 
 // Only display short codec identifiers, never arbitrary stream metadata or exception text.
 private val audioIdentifier = Regex("[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)?")
@@ -100,6 +111,14 @@ internal fun isPassthroughEncoding(encoding: Int): Boolean = when (encoding) {
     C.ENCODING_AC3, C.ENCODING_E_AC3, C.ENCODING_E_AC3_JOC, C.ENCODING_AC4, C.ENCODING_DOLBY_TRUEHD,
     C.ENCODING_DTS, C.ENCODING_DTS_HD, C.ENCODING_DTS_UHD_P2 -> true
     else -> false
+}
+
+internal fun meterRoute(encoding: Int, offload: Boolean): MeterRoute = when {
+    offload -> MeterRoute.OFFLOAD
+    isPassthroughEncoding(encoding) -> MeterRoute.PASSTHROUGH
+    encoding == C.ENCODING_PCM_16BIT || encoding == C.ENCODING_PCM_FLOAT -> MeterRoute.PCM
+    encoding == C.ENCODING_INVALID -> MeterRoute.UNKNOWN
+    else -> MeterRoute.OTHER
 }
 
 internal fun audioOutputRoute(encoding: Int, offload: Boolean, pcmReason: String?): String = when {
